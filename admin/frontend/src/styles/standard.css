@@ -1,0 +1,83 @@
+/* standard.css - Standard CSS3 styling and Custom Properties */
+
+:root {
+  --cuec-font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --cuec-font-mono: 'JetBrains Mono', monospace;
+  
+  /* Brand colors */
+  --cuec-brand-red: #D40000;
+  --cuec-brand-red-dark: #700000;
+  --cuec-brand-red-light: #FDF0F3;
+  --cuec-brand-red-border: #FAD4DC;
+  
+  /* Neutral surfaces */
+  --cuec-bg-surface: #FFFFFF;
+  --cuec-bg-muted: #FCF9FA;
+  --cuec-border-color: #F0DEE3;
+  --cuec-text-primary: #141113;
+  --cuec-text-secondary: #61565B;
+  
+  /* Transitions */
+  --cuec-transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --cuec-transition-normal: 250ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dark {
+  --cuec-bg-surface: #18050E;
+  --cuec-bg-muted: #16060D;
+  --cuec-border-color: #3A0C1B;
+  --cuec-text-primary: #FFF0F3;
+  --cuec-text-secondary: #BFA5AE;
+}
+
+/* Standard CSS3 utility classes */
+.cuec-container {
+  width: 100%;
+  max-width: 80rem;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+@media (min-width: 640px) {
+  .cuec-container {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+}
+
+.cuec-badge-red {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  background-color: var(--cuec-brand-red-light);
+  color: var(--cuec-brand-red);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.dark .cuec-badge-red {
+  background-color: rgba(212, 0, 0, 0.2);
+  color: #ff99a8;
+}
+
+/* Standard keyframe animation */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cuec-fade-in {
+  animation: fadeIn var(--cuec-transition-normal) forwards;
+}
