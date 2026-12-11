@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { Club, ClubEvent, ClubWing } from '../../types/index.ts';
 import { WingIcon } from '../../components/WingIcon/index.ts';
+import { useAuth } from '../../context/AuthContext.tsx';
 
 interface HomePageProps {
   clubs: Club[];
@@ -45,10 +46,19 @@ export const HomePage: React.FC<HomePageProps> = ({
   onSelectEvent,
   onSelectWing
 }) => {
-  const [selectedClubTab, setSelectedClubTab] = useState<'all' | 'computer_club' | 'events_and_clubs'>('all');
+  const { user, isAuthenticated } = useAuth();
+  const controllerClub = isAuthenticated && user?.role === 'controller' ? user.clubAffiliation : undefined;
+
+  const [selectedClubTab, setSelectedClubTab] = useState<'all' | 'computer_club' | 'events_and_clubs'>(
+    controllerClub || 'all'
+  );
   const [interestedEventIds, setInterestedEventIds] = useState<string[]>([]);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isSliderHovered, setIsSliderHovered] = useState(false);
+
+  useEffect(() => {
+    setSelectedClubTab(controllerClub || 'all');
+  }, [controllerClub]);
 
   // Auto moving modern slider under 3 seconds (2400ms interval)
   useEffect(() => {
@@ -59,15 +69,20 @@ export const HomePage: React.FC<HomePageProps> = ({
     return () => clearInterval(interval);
   }, [isSliderHovered]);
 
-  const allWings = clubs.flatMap(c => c.wings);
+  const scopedClubs = controllerClub ? clubs.filter(c => c.id === controllerClub) : clubs;
+  const scopedEvents = controllerClub ? events.filter(e => e.clubId === controllerClub) : events;
+
+  const allWings = scopedClubs.flatMap(c => c.wings || []);
   const filteredWings = allWings.filter(wing => {
+    if (controllerClub) return wing.clubId === controllerClub;
     if (selectedClubTab === 'all') return true;
     return wing.clubId === selectedClubTab;
   });
 
   // Upcoming featured events driven directly from events state
-  const featuredEvents = events
-    .filter(e => e.isFeatured)
+  const featuredCandidates = scopedEvents.filter(e => e.isFeatured);
+  const featuredSource = featuredCandidates.length > 0 ? featuredCandidates : scopedEvents;
+  const featuredEvents = featuredSource
     .slice(0, 3)
     .map(evt => {
       const parts = evt.date.split('-');
@@ -115,7 +130,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   const handleExploreClub = (wingSlug: string) => {
-    const targetWing = clubs.flatMap(c => c.wings).find(w => w.slug === wingSlug);
+    const targetWing = scopedClubs.flatMap(c => c.wings || []).find(w => w.slug === wingSlug);
     if (targetWing) {
       onSelectWing(targetWing);
     } else {
@@ -359,40 +374,51 @@ export const HomePage: React.FC<HomePageProps> = ({
       <section id="clubs-section" className="py-12 lg:py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           
-          {/* Segmented Filter Pills matching Screenshot 3 */}
+          {/* Segmented Filter Pills */}
           <div className="flex flex-wrap items-center gap-2.5 mb-10">
-            <button
-              onClick={() => setSelectedClubTab('all')}
-              className={`px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                selectedClubTab === 'all'
-                  ? 'bg-[#D40000] text-white shadow-xs'
-                  : 'bg-white dark:bg-[#1A060E] border border-neutral-200 dark:border-[#380E1C] text-neutral-700 dark:text-neutral-300 hover:border-[#D40000]'
-              }`}
-            >
-              All clubs
-            </button>
+            {controllerClub ? (
+              <button
+                type="button"
+                className="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold bg-[#D40000] text-white shadow-xs cursor-default"
+              >
+                {controllerClub === 'computer_club' ? 'Computer Club (CUCC Wings)' : 'Events & Clubs (CUEC Wings)'}
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={() => setSelectedClubTab('all')}
+                  className={`px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    selectedClubTab === 'all'
+                      ? 'bg-[#D40000] text-white shadow-xs'
+                      : 'bg-white dark:bg-[#1A060E] border border-neutral-200 dark:border-[#380E1C] text-neutral-700 dark:text-neutral-300 hover:border-[#D40000]'
+                  }`}
+                >
+                  All clubs
+                </button>
 
-            <button
-              onClick={() => setSelectedClubTab('computer_club')}
-              className={`px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                selectedClubTab === 'computer_club'
-                  ? 'bg-[#D40000] text-white shadow-xs'
-                  : 'bg-white dark:bg-[#1A060E] border border-neutral-200 dark:border-[#380E1C] text-neutral-700 dark:text-neutral-300 hover:border-[#D40000]'
-              }`}
-            >
-              Computer Club
-            </button>
+                <button
+                  onClick={() => setSelectedClubTab('computer_club')}
+                  className={`px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    selectedClubTab === 'computer_club'
+                      ? 'bg-[#D40000] text-white shadow-xs'
+                      : 'bg-white dark:bg-[#1A060E] border border-neutral-200 dark:border-[#380E1C] text-neutral-700 dark:text-neutral-300 hover:border-[#D40000]'
+                  }`}
+                >
+                  Computer Club
+                </button>
 
-            <button
-              onClick={() => setSelectedClubTab('events_and_clubs')}
-              className={`px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                selectedClubTab === 'events_and_clubs'
-                  ? 'bg-[#D40000] text-white shadow-xs'
-                  : 'bg-white dark:bg-[#1A060E] border border-neutral-200 dark:border-[#380E1C] text-neutral-700 dark:text-neutral-300 hover:border-[#D40000]'
-              }`}
-            >
-              Events & Clubs
-            </button>
+                <button
+                  onClick={() => setSelectedClubTab('events_and_clubs')}
+                  className={`px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    selectedClubTab === 'events_and_clubs'
+                      ? 'bg-[#D40000] text-white shadow-xs'
+                      : 'bg-white dark:bg-[#1A060E] border border-neutral-200 dark:border-[#380E1C] text-neutral-700 dark:text-neutral-300 hover:border-[#D40000]'
+                  }`}
+                >
+                  Events & Clubs
+                </button>
+              </>
+            )}
           </div>
 
           {/* 3-Column Grid of 6 Club Cards */}

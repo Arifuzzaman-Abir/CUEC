@@ -5,7 +5,10 @@ import {
   Calendar, 
   Image as ImageIcon, 
   Bell, 
-  Shield 
+  Shield,
+  UserCheck,
+  GraduationCap,
+  LogIn
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 
@@ -15,7 +18,17 @@ interface MobileBottomNavProps {
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, setActiveTab }) => {
-  const { role } = useAuth();
+  const { user, isAuthenticated } = useAuth();
+
+  const dashboardItem = !isAuthenticated || !user
+    ? { id: 'login', label: 'Login', icon: LogIn }
+    : user.role === 'administrator'
+    ? { id: 'dashboard', label: 'Admin', icon: Shield }
+    : user.role === 'controller' && user.clubAffiliation === 'computer_club'
+    ? { id: 'dashboard', label: 'CUCC', icon: UserCheck }
+    : user.role === 'controller'
+    ? { id: 'dashboard', label: 'CUEC', icon: UserCheck }
+    : { id: 'dashboard', label: 'Student', icon: GraduationCap };
 
   const navItems = [
     { id: 'home', label: 'Home', icon: Home },
@@ -23,12 +36,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, set
     { id: 'events', label: 'Events', icon: Calendar },
     { id: 'gallery', label: 'Gallery', icon: ImageIcon },
     { id: 'announcements', label: 'Notice', icon: Bell },
-    { id: 'dashboard', label: 'Admin', icon: Shield },
+    dashboardItem,
   ];
 
   const handleNavClick = (id: string) => {
     setActiveTab(id);
-    // Smoothly scroll to top when switching sections on mobile
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -67,7 +79,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, set
                     isActive ? 'stroke-[2.4]' : 'stroke-[1.8]'
                   }`} 
                 />
-                {/* Active indicator dot */}
                 {isActive && (
                   <span className="absolute -bottom-1 w-1 h-1 rounded-full bg-[#D40000] dark:bg-[#FF859B]" />
                 )}

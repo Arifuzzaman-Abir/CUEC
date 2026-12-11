@@ -44,6 +44,7 @@ export async function initializeMongoDB(): Promise<MongoStatus> {
   }
 
   try {
+    mongoose.set('bufferCommands', false);
     logger.info('[MongoDB] Connecting to MongoDB instance via Mongoose...');
     await mongoose.connect(validUri, {
       serverSelectionTimeoutMS: 5000,

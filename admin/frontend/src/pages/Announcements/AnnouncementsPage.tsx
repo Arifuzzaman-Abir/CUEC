@@ -16,7 +16,7 @@ import {
   Bell,
   Shield
 } from 'lucide-react';
-import { Announcement, ClubCategory } from '../../types/index.ts';
+import { Announcement, ClubCategory, ClubSubsector } from '../../types/index.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { api } from '../../services/api.ts';
 
@@ -28,6 +28,19 @@ interface AnnouncementsPageProps {
   onRefreshAnnouncements?: () => void;
 }
 
+const CLUB_WING_OPTIONS: Record<ClubCategory, { slug: ClubSubsector; label: string }[]> = {
+  computer_club: [
+    { slug: 'programming', label: 'Programming Club' },
+    { slug: 'cyber_security', label: 'Cyber Security Wing' },
+    { slug: 'research', label: 'Research & Innovation Wing' }
+  ],
+  events_and_clubs: [
+    { slug: 'sports', label: 'Sports Club' },
+    { slug: 'cultural', label: 'Cultural Club' },
+    { slug: 'tour', label: 'Tour & Picnic Club' }
+  ]
+};
+
 export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
   announcements,
   selectedNotice,
@@ -35,11 +48,22 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
   setActiveTab,
   onRefreshAnnouncements
 }) => {
-  const { user, role, loginAsDemo } = useAuth();
+  const { user, role } = useAuth();
   const isAdmin = role === 'administrator';
+  const controllerClub = role === 'controller' ? user?.clubAffiliation : undefined;
+  const isController = role === 'controller' && Boolean(controllerClub);
+  const canCreateNotice = isAdmin || isController;
+
+  const canManageNotice = (notice: Announcement) => {
+    if (isAdmin) return true;
+    if (isController && controllerClub) {
+      return notice.clubId === controllerClub;
+    }
+    return false;
+  };
 
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
-  const [clubFilter, setClubFilter] = useState<string>('all');
+  const [clubFilter, setClubFilter] = useState<string>(isController && controllerClub ? controllerClub : 'all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Creation & Editing Modal State
@@ -50,6 +74,7 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
   const [priority, setPriority] = useState<'urgent' | 'important' | 'general' | 'competition'>('general');
   const [category, setCategory] = useState('Official Circular');
   const [clubId, setClubId] = useState<ClubCategory | 'all'>('all');
+  const [wingSlug, setWingSlug] = useState<ClubSubsector | 'all'>('all');
   const [imageUrl, setImageUrl] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
   const [pinned, setPinned] = useState(false);
@@ -61,6 +86,10 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
+    setClubFilter(isController && controllerClub ? controllerClub : 'all');
+  }, [isController, controllerClub]);
+
+  useEffect(() => {
     if (toastMessage) {
       const timer = setTimeout(() => setToastMessage(null), 4000);
       return () => clearTimeout(timer);
@@ -69,10 +98,12 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
 
   useEffect(() => {
     if (selectedNotice) {
-      setSearchQuery(selectedNotice.title);
+      if (!isController || selectedNotice.clubId === controllerClub) {
+        setSearchQuery(selectedNotice.title);
+      }
       setSelectedNotice(null);
     }
-  }, [selectedNotice, setSelectedNotice]);
+  }, [selectedNotice, setSelectedNotice, isController, controllerClub]);
 
   // Open creation modal
   const handleOpenCreateModal = () => {
@@ -81,23 +112,38 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
     setContent('');
     setPriority('general');
     setCategory('Official Circular');
-    setClubId('all');
+    setClubId(isAdmin ? 'all' : controllerClub || 'events_and_clubs');
+    setWingSlug('all');
     setImageUrl('');
     setAttachmentName('');
     setPinned(false);
     setAuthorName(user?.name || 'Md Arifuzzaman Abir');
-    setAuthorRole('Chief Administrator');
+    setAuthorRole(
+      isAdmin
+        ? 'Chief Administrator'
+        : controllerClub === 'computer_club'
+        ? 'CUCC Controller'
+        : 'CUEC Controller'
+    );
     setIsModalOpen(true);
   };
 
   // Open edit modal
   const handleOpenEditModal = (notice: Announcement) => {
+    if (!canManageNotice(notice)) {
+      setToastMessage({
+        type: 'error',
+        text: 'You can only edit notices belonging to your own club.'
+      });
+      return;
+    }
     setEditingNoticeId(notice.id);
     setTitle(notice.title);
     setContent(notice.content);
     setPriority(notice.priority);
     setCategory(notice.category);
-    setClubId(notice.clubId);
+    setClubId(isAdmin ? notice.clubId : controllerClub || notice.clubId);
+    setWingSlug((notice.wingSlug as ClubSubsector | 'all') || 'all');
     setImageUrl(notice.imageUrl || '');
     setAttachmentName(notice.attachmentName || '');
     setPinned(notice.pinned);
@@ -127,18 +173,29 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
       return;
     }
 
+    const effectiveClubId: ClubCategory | 'all' = isAdmin
+      ? clubId
+      : controllerClub || 'events_and_clubs';
+
     setIsProcessing(true);
-    const payload = {
+    const payload: Partial<Announcement> = {
       title: title.trim(),
       content: content.trim(),
       priority,
       category,
-      clubId,
+      clubId: effectiveClubId,
+      wingSlug: effectiveClubId === 'all' ? 'all' : wingSlug,
       imageUrl: imageUrl.trim() || undefined,
       attachmentName: attachmentName.trim() || undefined,
       pinned,
-      authorName: authorName.trim() || user?.name || 'Md Arifuzzaman Abir',
-      authorRole: authorRole.trim() || 'Chief Administrator'
+      authorName: authorName.trim() || user?.name || 'City University Student Affairs',
+      authorRole:
+        authorRole.trim() ||
+        (isAdmin
+          ? 'Chief Administrator'
+          : controllerClub === 'computer_club'
+          ? 'CUCC Controller'
+          : 'CUEC Controller')
     };
 
     try {
@@ -146,6 +203,8 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
         const res = await api.updateAnnouncement(editingNoticeId, payload, user?.id);
         if (res.success) {
           setToastMessage({ type: 'success', text: 'Notice updated & re-announced successfully!' });
+          setIsModalOpen(false);
+          if (onRefreshAnnouncements) onRefreshAnnouncements();
         } else {
           setToastMessage({ type: 'error', text: res.message || 'Failed to update notice.' });
         }
@@ -153,14 +212,14 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
         const res = await api.createAnnouncement(payload, user?.id);
         if (res.success) {
           setToastMessage({ type: 'success', text: 'New notice announced & published to notice board!' });
+          setIsModalOpen(false);
+          if (onRefreshAnnouncements) onRefreshAnnouncements();
         } else {
           setToastMessage({ type: 'error', text: res.message || 'Failed to announce notice.' });
         }
       }
 
       setIsProcessing(false);
-      setIsModalOpen(false);
-      if (onRefreshAnnouncements) onRefreshAnnouncements();
     } catch (err: any) {
       setIsProcessing(false);
       setToastMessage({ type: 'error', text: err.message || 'Network error saving notice.' });
@@ -169,6 +228,13 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
 
   // Remove Notice (direct removal without blocked window.confirm)
   const handleRemoveNotice = async (notice: Announcement) => {
+    if (!canManageNotice(notice)) {
+      setToastMessage({
+        type: 'error',
+        text: 'You can only remove notices belonging to your own club.'
+      });
+      return;
+    }
     try {
       const res = await api.deleteAnnouncement(notice.id, user?.id);
       if (res.success) {
@@ -184,6 +250,13 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
 
   // Toggle Pinned
   const handleTogglePin = async (notice: Announcement) => {
+    if (!canManageNotice(notice)) {
+      setToastMessage({
+        type: 'error',
+        text: 'You can only pin or unpin notices belonging to your own club.'
+      });
+      return;
+    }
     try {
       const res = await api.updateAnnouncement(notice.id, { pinned: !notice.pinned }, user?.id);
       if (res.success) {
@@ -192,15 +265,21 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
           text: notice.pinned ? 'Notice unpinned from top.' : 'Notice pinned to top of board!' 
         });
         if (onRefreshAnnouncements) onRefreshAnnouncements();
+      } else {
+        setToastMessage({ type: 'error', text: res.message || 'Could not toggle pinned status.' });
       }
     } catch (err: any) {
       setToastMessage({ type: 'error', text: 'Could not toggle pinned status.' });
     }
   };
 
-  const filteredAnnouncements = announcements.filter((a) => {
+  const scopedAnnouncements = isController && controllerClub
+    ? announcements.filter(a => a.clubId === controllerClub)
+    : announcements;
+
+  const filteredAnnouncements = scopedAnnouncements.filter((a) => {
     if (priorityFilter !== 'all' && a.priority !== priorityFilter) return false;
-    if (clubFilter !== 'all' && a.clubId !== clubFilter && a.clubId !== 'all') return false;
+    if (!isController && clubFilter !== 'all' && a.clubId !== clubFilter && a.clubId !== 'all') return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -240,7 +319,7 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
               <Bell className="w-3.5 h-3.5" /> Official University Circulars
             </span>
             <span className="text-xs px-2.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 font-mono font-semibold">
-              {announcements.length} Total Notices
+              {scopedAnnouncements.length} Total Notices
             </span>
           </div>
 
@@ -252,25 +331,26 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
           </p>
         </div>
 
-        {/* Administrator Actions Header Cluster */}
+        {/* Administrator & Club Controller Actions Header Cluster */}
         <div className="flex flex-wrap items-center gap-3 self-start lg:self-auto">
-          {isAdmin ? (
+          {canCreateNotice && (
             <button
               onClick={handleOpenCreateModal}
               className="px-5 py-2.5 rounded-xl bg-[#D40000] hover:bg-red-800 active:scale-98 text-white font-bold text-xs transition-all cursor-pointer shadow-md flex items-center gap-2"
-              title="Publish and announce a new official circular"
+              title={
+                isAdmin
+                  ? 'Publish and announce a new official circular'
+                  : `Publish a notice for ${controllerClub === 'computer_club' ? 'Computer Club (CUCC)' : 'Events & Clubs (CUEC)'}`
+              }
             >
               <Plus className="w-4 h-4" />
-              <span>Announce Notice</span>
-            </button>
-          ) : (
-            <button
-              onClick={() => loginAsDemo('administrator')}
-              className="px-4 py-2.5 rounded-xl bg-[#D40000] hover:bg-red-800 text-white font-bold text-xs transition-colors cursor-pointer shadow-sm flex items-center gap-2"
-              title="Authenticate as Administrator to create and manage notices"
-            >
-              <Shield className="w-4 h-4" />
-              <span>Admin Mode (Create / Remove Notices)</span>
+              <span>
+                {isAdmin
+                  ? 'Announce Notice'
+                  : controllerClub === 'computer_club'
+                  ? 'Announce CUCC Notice'
+                  : 'Announce CUEC Notice'}
+              </span>
             </button>
           )}
         </div>
@@ -308,15 +388,29 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
           </div>
 
           <div>
-            <select
-              value={clubFilter}
-              onChange={(e) => setClubFilter(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#11121A] text-neutral-900 dark:text-white font-medium"
-            >
-              <option value="all">All Club Entities</option>
-              <option value="computer_club">Computer Club (CUCC)</option>
-              <option value="events_and_clubs">Events & Clubs</option>
-            </select>
+            {isController && controllerClub ? (
+              <select
+                value={controllerClub}
+                disabled
+                className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-100 dark:bg-[#1A1B27] text-neutral-800 dark:text-neutral-200 font-semibold cursor-not-allowed"
+              >
+                {controllerClub === 'computer_club' ? (
+                  <option value="computer_club">Computer Club (CUCC)</option>
+                ) : (
+                  <option value="events_and_clubs">Events & Clubs (CUEC)</option>
+                )}
+              </select>
+            ) : (
+              <select
+                value={clubFilter}
+                onChange={(e) => setClubFilter(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#11121A] text-neutral-900 dark:text-white font-medium"
+              >
+                <option value="all">All Club Entities</option>
+                <option value="computer_club">Computer Club (CUCC)</option>
+                <option value="events_and_clubs">Events & Clubs</option>
+              </select>
+            )}
           </div>
 
         </div>
@@ -330,9 +424,9 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
             No notices match your filters
           </h3>
           <p className="text-xs text-neutral-500 max-w-sm mx-auto">
-            Try adjusting your search query or priority filters, or create a new notice as administrator.
+            Try adjusting your search query or priority filters{canCreateNotice ? ', or publish a new notice.' : '.'}
           </p>
-          {isAdmin && (
+          {canCreateNotice && (
             <button
               onClick={handleOpenCreateModal}
               className="px-4 py-2 rounded-xl bg-[#D40000] text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
@@ -395,8 +489,8 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                       Ref: #{item.id.toUpperCase()}
                     </span>
 
-                    {/* Administrator In-Place Card Actions */}
-                    {isAdmin && (
+                    {/* In-Place Card Actions (Admin: all; Controller: own club only) */}
+                    {canManageNotice(item) && (
                       <div className="flex items-center gap-1 pl-2 border-l border-neutral-200 dark:border-neutral-700">
                         <button
                           onClick={() => handleTogglePin(item)}
@@ -472,7 +566,7 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3">
-                    {isAdmin && (
+                    {canManageNotice(item) && (
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => handleOpenEditModal(item)}
@@ -513,14 +607,23 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                   {editingNoticeId ? 'Update Circular' : 'New Circular Announcement'}
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-red-100 bg-black/30 px-2.5 py-0.5 rounded-full">
-                  <Shield className="w-3 h-3 text-amber-300" /> Administrator Console
+                  <Shield className="w-3 h-3 text-amber-300" />{' '}
+                  {isAdmin
+                    ? 'Administrator Console'
+                    : controllerClub === 'computer_club'
+                    ? 'CUCC Controller Console'
+                    : 'CUEC Controller Console'}
                 </span>
               </div>
               <h3 className="text-xl sm:text-2xl font-extrabold font-heading">
                 {editingNoticeId ? 'Edit & Re-announce Notice' : 'Announce Official Notice'}
               </h3>
               <p className="text-xs text-red-100 mt-1">
-                Announcements published here appear immediately across the Official Notice Board and Ticker.
+                {isAdmin
+                  ? 'Announcements published here appear immediately across the Official Notice Board and Ticker.'
+                  : `You can publish, edit, and remove notices strictly within ${
+                      controllerClub === 'computer_club' ? 'Computer Club (CUCC)' : 'Events & Clubs (CUEC)'
+                    }.`}
               </p>
 
               <button
@@ -548,7 +651,7 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
                     Priority Level
@@ -580,16 +683,59 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
-                    Target Club Wing
+                    Target Club
+                  </label>
+                  {isAdmin ? (
+                    <select
+                      value={clubId}
+                      onChange={(e) => {
+                        setClubId(e.target.value as any);
+                        setWingSlug('all');
+                      }}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#10111A] text-neutral-900 dark:text-white font-medium"
+                    >
+                      <option value="all">All Clubs & Wings</option>
+                      <option value="computer_club">Computer Club (CUCC)</option>
+                      <option value="events_and_clubs">Events & Clubs</option>
+                    </select>
+                  ) : (
+                    <select
+                      value={controllerClub || clubId}
+                      disabled
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-100 dark:bg-[#1A1B27] text-neutral-700 dark:text-neutral-300 font-semibold cursor-not-allowed"
+                    >
+                      {controllerClub === 'computer_club' ? (
+                        <option value="computer_club">Computer Club (CUCC)</option>
+                      ) : (
+                        <option value="events_and_clubs">Events & Clubs (CUEC)</option>
+                      )}
+                    </select>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1">
+                    Target Wing
                   </label>
                   <select
-                    value={clubId}
-                    onChange={(e) => setClubId(e.target.value as any)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#10111A] text-neutral-900 dark:text-white font-medium"
+                    value={clubId === 'all' ? 'all' : wingSlug}
+                    disabled={clubId === 'all'}
+                    onChange={(e) => setWingSlug(e.target.value as ClubSubsector | 'all')}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#10111A] text-neutral-900 dark:text-white font-medium disabled:opacity-60"
                   >
-                    <option value="all">All Clubs & Wings</option>
-                    <option value="computer_club">Computer Club (CUCC)</option>
-                    <option value="events_and_clubs">Events & Clubs</option>
+                    <option value="all">
+                      {clubId === 'computer_club'
+                        ? 'All CUCC Wings'
+                        : clubId === 'events_and_clubs'
+                        ? 'All CUEC Wings'
+                        : 'All Wings'}
+                    </option>
+                    {clubId !== 'all' &&
+                      (CLUB_WING_OPTIONS[clubId] || []).map((w) => (
+                        <option key={w.slug} value={w.slug}>
+                          {w.label}
+                        </option>
+                      ))}
                   </select>
                 </div>
               </div>

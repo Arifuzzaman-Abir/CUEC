@@ -9,6 +9,7 @@ import {
   Code2
 } from 'lucide-react';
 import { Club, ClubEvent, Announcement, ClubWing } from '../../types/index.ts';
+import { useAuth } from '../../context/AuthContext.tsx';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -33,8 +34,19 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   onSelectWing,
   onSelectAnnouncement
 }) => {
+  const { user, isAuthenticated } = useAuth();
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const dashboardLabel = !isAuthenticated || !user
+    ? 'Sign In'
+    : user.role === 'administrator'
+    ? 'Administrator Dashboard'
+    : user.role === 'controller' && user.clubAffiliation === 'computer_club'
+    ? 'CUCC Controller Dashboard'
+    : user.role === 'controller'
+    ? 'CUEC Controller Dashboard'
+    : 'Student Dashboard';
 
   useEffect(() => {
     if (isOpen) {
@@ -70,7 +82,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     : [];
 
   // Search across Wings
-  const allWings = clubs.flatMap(c => c.wings);
+  const allWings = clubs.flatMap(c => c.wings || []);
   const matchedWings = cleanQuery
     ? allWings.filter(w => 
         w.name.toLowerCase().includes(cleanQuery) || 
@@ -329,12 +341,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           <span>City University Events & Club (CUEC)</span>
           <button 
             onClick={() => {
-              setActiveTab('dashboard');
+              setActiveTab(isAuthenticated && user ? 'dashboard' : 'login');
               onClose();
             }}
             className="text-[#D40000] dark:text-red-400 hover:underline font-bold"
           >
-            Administrator Dashboard &rarr;
+            {dashboardLabel} &rarr;
           </button>
         </div>
       </div>

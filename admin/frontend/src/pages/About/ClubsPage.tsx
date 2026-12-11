@@ -40,9 +40,18 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
   setSelectedWing,
   setActiveTab
 }) => {
-  const { user } = useAuth();
-  const [activeClubTab, setActiveClubTab] = useState<ClubCategory>('computer_club');
-  const [activeWingSlug, setActiveWingSlug] = useState<ClubSubsector>('programming');
+  const { user, isAuthenticated } = useAuth();
+  const controllerClub = isAuthenticated && user?.role === 'controller' ? user.clubAffiliation : undefined;
+  const scopedClubs = controllerClub ? clubs.filter(c => c.id === controllerClub) : clubs;
+
+  const [activeClubTab, setActiveClubTab] = useState<ClubCategory>(controllerClub || 'computer_club');
+  const [activeWingSlug, setActiveWingSlug] = useState<ClubSubsector>(
+    controllerClub === 'events_and_clubs' ? 'sports' : 'programming'
+  );
+
+  const canManageClub = (clubId: ClubCategory) =>
+    user?.role === 'administrator' || (user?.role === 'controller' && user?.clubAffiliation === clubId);
+  const canManageActiveClub = canManageClub(controllerClub || activeClubTab);
 
   // Approve Application System Modal State
   const [approvalModalOpen, setApprovalModalOpen] = useState(false);
@@ -59,37 +68,61 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
   const [admitEmail, setAdmitEmail] = useState('');
   const [admitDepartment, setAdmitDepartment] = useState('Computer Science & Engineering');
   const [admitSemester, setAdmitSemester] = useState('3rd Semester');
-  const [admitWing, setAdmitWing] = useState<ClubSubsector>('programming');
+  const [admitWing, setAdmitWing] = useState<ClubSubsector>(
+    controllerClub === 'events_and_clubs' ? 'sports' : 'programming'
+  );
   const [admitNotes, setAdmitNotes] = useState('Directly admitted and approved into club.');
+
+  // Lock club & wing to controller's assigned club when logged in as a controller
+  React.useEffect(() => {
+    if (controllerClub) {
+      setActiveClubTab(controllerClub);
+      const assignedClub = scopedClubs.find(c => c.id === controllerClub) || scopedClubs[0];
+      const assignedWings = assignedClub?.wings || [];
+      if (assignedWings.length > 0) {
+        const hasWing = assignedWings.some(w => w.slug === activeWingSlug);
+        if (!hasWing) {
+          setActiveWingSlug(assignedWings[0].slug);
+          setAdmitWing(assignedWings[0].slug);
+        }
+      }
+    }
+  }, [controllerClub, clubs]);
 
   // Handle outside navigation to specific wing
   React.useEffect(() => {
     if (selectedWing) {
-      setActiveClubTab(selectedWing.clubId);
-      setActiveWingSlug(selectedWing.slug);
+      if (!controllerClub || selectedWing.clubId === controllerClub) {
+        setActiveClubTab(selectedWing.clubId);
+        setActiveWingSlug(selectedWing.slug);
+      }
       setSelectedWing(null);
     }
-  }, [selectedWing, setSelectedWing]);
+  }, [selectedWing, setSelectedWing, controllerClub]);
 
   // Keep modal wing synced with active wing by default
   React.useEffect(() => {
     setAdmitWing(activeWingSlug);
   }, [activeWingSlug]);
 
-  const currentClub = clubs.find(c => c.id === activeClubTab) || clubs[0];
-  const activeWing = currentClub.wings.find(w => w.slug === activeWingSlug) || currentClub.wings[0];
+  const effectiveClubTab = controllerClub || activeClubTab;
+  const currentClub = scopedClubs.find(c => c.id === effectiveClubTab) || scopedClubs[0] || clubs[0];
+  const currentClubWings = currentClub?.wings || [];
+  const activeWing = currentClubWings.find(w => w.slug === activeWingSlug) || currentClubWings[0];
 
   const handleClubChange = (clubId: ClubCategory) => {
+    if (controllerClub && clubId !== controllerClub) return;
     setActiveClubTab(clubId);
-    const targetClub = clubs.find(c => c.id === clubId);
-    if (targetClub && targetClub.wings.length > 0) {
-      setActiveWingSlug(targetClub.wings[0].slug);
-      setAdmitWing(targetClub.wings[0].slug);
+    const targetClub = scopedClubs.find(c => c.id === clubId);
+    const targetWings = targetClub?.wings || [];
+    if (targetWings.length > 0) {
+      setActiveWingSlug(targetWings[0].slug);
+      setAdmitWing(targetWings[0].slug);
     }
   };
 
   // Applications metrics for active club
-  const clubApplications = applications.filter(a => a.targetClub === activeClubTab);
+  const clubApplications = applications.filter(a => a.targetClub === effectiveClubTab);
   const pendingClubApplications = clubApplications.filter(a => a.status === 'pending');
 
   // Pending count for Computer Club vs Events & Clubs
@@ -97,11 +130,12 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
   const pendingEventsClubsCount = applications.filter(a => a.targetClub === 'events_and_clubs' && a.status === 'pending').length;
 
   const getPendingCountForWing = (slug: ClubSubsector) => {
-    return applications.filter(a => a.targetWing === slug && a.status === 'pending').length;
+    return clubApplications.filter(a => a.targetWing === slug && a.status === 'pending').length;
   };
 
-  // Open Approval System Modal
+  // Open Approval System Modal (restricted to Admin or active club Controller)
   const handleOpenApprovalModal = (defaultTab: 'pending' | 'admit_new' = 'pending', wingSlug?: ClubSubsector) => {
+    if (!canManageActiveClub) return;
     setModalTab(defaultTab);
     if (wingSlug) {
       setModalWingFilter(wingSlug);
@@ -198,7 +232,7 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
         department: admitDepartment,
         currentSemester: admitSemester,
         cgpa: '3.50',
-        targetClub: activeClubTab,
+        targetClub: effectiveClubTab,
         targetWing: admitWing,
         adminNotes: admitNotes || 'Directly admitted and approved into club.'
       }, user?.id);
@@ -247,71 +281,104 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
     return true;
   });
 
+  if (!currentClub) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-16 text-center text-sm text-neutral-500 dark:text-neutral-400">
+        Loading club directory...
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-10 space-y-12">
       
       {/* Page Header */}
       <div className="border-b border-neutral-200 dark:border-neutral-800 pb-8 text-center max-w-3xl mx-auto space-y-3">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-100 dark:bg-red-950/70 text-[#D40000] dark:text-red-300 text-xs font-bold uppercase tracking-wider">
-          University Clubs & Wings Directory
+          {controllerClub ? `${currentClub.shortCode} Wing Directory` : 'University Clubs & Wings Directory'}
         </div>
         <h1 className="text-3xl sm:text-4xl font-extrabold font-heading text-neutral-900 dark:text-white">
-          Two Major University Clubs & Specialized Wings
+          {controllerClub
+            ? `${currentClub.name} & Specialized Wings`
+            : 'Two Major University Clubs & Specialized Wings'}
         </h1>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          City University Events & Club encompasses two premier organizations with dedicated subsectors. Manage joining applications, accept student requests, and oversee member rosters.
+          {controllerClub
+            ? `Exclusive management directory for ${currentClub.name}. Inspect your 3 assigned wings, review joining applications, and oversee member rosters.`
+            : 'City University Events & Club encompasses two premier organizations with dedicated subsectors. Manage joining applications, accept student requests, and oversee member rosters.'}
         </p>
 
-        {/* Club Switcher Tabs - Side by Side (Left and Right) */}
-        <div className="grid grid-cols-2 gap-2 sm:gap-4 pt-4 max-w-2xl mx-auto w-full">
-          <button
-            onClick={() => handleClubChange('computer_club')}
-            className={`w-full px-3 sm:px-5 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 cursor-pointer shadow-xs relative ${
-              activeClubTab === 'computer_club'
-                ? 'bg-[#D40000] text-white ring-2 ring-red-400/40 shadow-md'
-                : 'bg-white dark:bg-[#161722] border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-red-400'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <Code2 className="w-4 h-4 shrink-0" />
-              <span className="truncate">1. Computer Club</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-full bg-black/20 text-white font-mono">
-                3 Wings
+        {/* Club Switcher Tabs - Side by Side (or single assigned club for controllers) */}
+        {controllerClub ? (
+          <div className="pt-4 max-w-md mx-auto w-full">
+            <div className="w-full px-5 py-3 rounded-xl font-bold text-xs sm:text-sm bg-[#D40000] text-white ring-2 ring-red-400/40 shadow-md flex items-center justify-center gap-2.5">
+              {controllerClub === 'computer_club' ? (
+                <Code2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <Trophy className="w-4 h-4 shrink-0" />
+              )}
+              <span>{currentClub.name}</span>
+              <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-black/20 text-white font-mono">
+                {currentClubWings.length} Wings
               </span>
-              {pendingComputerClubCount > 0 && (
-                <span className="px-1.5 py-0.2 sm:px-2 sm:py-0.5 rounded-full bg-amber-400 text-red-950 text-[9px] sm:text-[10px] font-extrabold shadow-sm animate-pulse">
-                  {pendingComputerClubCount}
+              {pendingClubApplications.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-red-950 text-[10px] font-extrabold shadow-sm">
+                  {pendingClubApplications.length}
                 </span>
               )}
             </div>
-          </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 sm:gap-4 pt-4 max-w-2xl mx-auto w-full">
+            <button
+              onClick={() => handleClubChange('computer_club')}
+              className={`w-full px-3 sm:px-5 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 cursor-pointer shadow-xs relative ${
+                effectiveClubTab === 'computer_club'
+                  ? 'bg-[#D40000] text-white ring-2 ring-red-400/40 shadow-md'
+                  : 'bg-white dark:bg-[#161722] border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-red-400'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <Code2 className="w-4 h-4 shrink-0" />
+                <span className="truncate">1. Computer Club</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-full bg-black/20 text-white font-mono">
+                  3 Wings
+                </span>
+                {canManageClub('computer_club') && pendingComputerClubCount > 0 && (
+                  <span className="px-1.5 py-0.2 sm:px-2 sm:py-0.5 rounded-full bg-amber-400 text-red-950 text-[9px] sm:text-[10px] font-extrabold shadow-sm animate-pulse">
+                    {pendingComputerClubCount}
+                  </span>
+                )}
+              </div>
+            </button>
 
-          <button
-            onClick={() => handleClubChange('events_and_clubs')}
-            className={`w-full px-3 sm:px-5 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 cursor-pointer shadow-xs relative ${
-              activeClubTab === 'events_and_clubs'
-                ? 'bg-[#D40000] text-white ring-2 ring-red-400/40 shadow-md'
-                : 'bg-white dark:bg-[#161722] border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-red-400'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <Trophy className="w-4 h-4 shrink-0" />
-              <span className="truncate">2. Events & Clubs</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-full bg-black/20 text-white font-mono">
-                3 Wings
-              </span>
-              {pendingEventsClubsCount > 0 && (
-                <span className="px-1.5 py-0.2 sm:px-2 sm:py-0.5 rounded-full bg-amber-400 text-red-950 text-[9px] sm:text-[10px] font-extrabold shadow-sm animate-pulse">
-                  {pendingEventsClubsCount}
+            <button
+              onClick={() => handleClubChange('events_and_clubs')}
+              className={`w-full px-3 sm:px-5 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 cursor-pointer shadow-xs relative ${
+                effectiveClubTab === 'events_and_clubs'
+                  ? 'bg-[#D40000] text-white ring-2 ring-red-400/40 shadow-md'
+                  : 'bg-white dark:bg-[#161722] border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:border-red-400'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <Trophy className="w-4 h-4 shrink-0" />
+                <span className="truncate">2. Events & Clubs</span>
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-full bg-black/20 text-white font-mono">
+                  3 Wings
                 </span>
-              )}
-            </div>
-          </button>
-        </div>
+                {canManageClub('events_and_clubs') && pendingEventsClubsCount > 0 && (
+                  <span className="px-1.5 py-0.2 sm:px-2 sm:py-0.5 rounded-full bg-amber-400 text-red-950 text-[9px] sm:text-[10px] font-extrabold shadow-sm animate-pulse">
+                    {pendingEventsClubsCount}
+                  </span>
+                )}
+              </div>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Club Meta Card with Direct Application Actions */}
@@ -324,7 +391,7 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
             <span className="text-red-200">Established {currentClub.establishedYear}</span>
             <span className="text-red-200">•</span>
             <span className="text-red-200 font-bold">{currentClub.totalMembers} Enrolled Student Members</span>
-            {pendingClubApplications.length > 0 && (
+            {canManageActiveClub && pendingClubApplications.length > 0 && (
               <span className="px-2.5 py-0.5 rounded-full bg-amber-300 text-neutral-900 font-bold text-[11px] flex items-center gap-1 shadow-sm">
                 <Clock className="w-3 h-3 text-red-700" />
                 {pendingClubApplications.length} Joining Requests Pending
@@ -340,18 +407,20 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
             "{currentClub.motto}"
           </p>
 
-          {/* Action Hub for Joining Applications */}
-          <div className="pt-2 flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => handleOpenApprovalModal('pending')}
-              className="px-5 py-2.5 rounded-xl bg-white text-[#D40000] hover:bg-red-50 font-extrabold text-xs uppercase tracking-wider transition-all flex items-center gap-2 shadow-lg cursor-pointer active:scale-98"
-            >
-              <UserCheck className="w-4 h-4 text-[#D40000]" />
-              <span>
-                Approve Applications {pendingClubApplications.length > 0 ? `(${pendingClubApplications.length} Pending)` : ''}
-              </span>
-            </button>
-          </div>
+          {/* Action Hub for Joining Applications (Admin & matching Club Controller only) */}
+          {canManageActiveClub && (
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <button
+                onClick={() => handleOpenApprovalModal('pending')}
+                className="px-5 py-2.5 rounded-xl bg-white text-[#D40000] hover:bg-red-50 font-extrabold text-xs uppercase tracking-wider transition-all flex items-center gap-2 shadow-lg cursor-pointer active:scale-98"
+              >
+                <UserCheck className="w-4 h-4 text-[#D40000]" />
+                <span>
+                  Approve Applications {pendingClubApplications.length > 0 ? `(${pendingClubApplications.length} Pending)` : ''}
+                </span>
+              </button>
+            </div>
+          )}
 
           <div className="pt-4 border-t border-red-300/30 text-xs">
             <div>
@@ -376,7 +445,7 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
 
         {/* 3 Wings Selector Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {currentClub.wings.map((wing) => {
+          {currentClubWings.map((wing) => {
             const isSelected = activeWingSlug === wing.slug;
             const wingPendingCount = getPendingCountForWing(wing.slug);
 
@@ -399,7 +468,7 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
                       <span className="text-[10px] text-[#D40000] dark:text-red-400 font-bold uppercase tracking-wider block">
                         {wing.kicker}
                       </span>
-                      {wingPendingCount > 0 && (
+                      {canManageActiveClub && wingPendingCount > 0 && (
                         <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-red-950 font-bold text-[9px]">
                           {wingPendingCount} new
                         </span>
@@ -478,15 +547,17 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-start sm:justify-end gap-2">
-              <button
-                onClick={() => handleOpenApprovalModal('pending', activeWing.slug)}
-                className="px-3.5 py-1.5 rounded-lg bg-[#D40000] hover:bg-[#A00000] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Approve Wing Applications</span>
-              </button>
-            </div>
+            {canManageActiveClub && (
+              <div className="flex items-center justify-start sm:justify-end gap-2">
+                <button
+                  onClick={() => handleOpenApprovalModal('pending', activeWing.slug)}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#D40000] hover:bg-[#A00000] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Approve Wing Applications</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 3-Column Detailed Information */}
@@ -558,41 +629,60 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
             {/* Col 2: Leadership, Membership & Application Actions (Col 5) */}
             <div className="lg:col-span-5 space-y-6">
               
-              {/* Wing Membership & Joining Applications Card */}
-              <div className="bg-red-50/70 dark:bg-[#1E0911] p-5 rounded-2xl border border-red-200 dark:border-[#451423] space-y-4">
-                <div className="flex items-center justify-between">
+              {/* Wing Membership & Joining Applications Card (Scoped by Role) */}
+              {canManageActiveClub ? (
+                <div className="bg-red-50/70 dark:bg-[#1E0911] p-5 rounded-2xl border border-red-200 dark:border-[#451423] space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-sm text-[#D40000] dark:text-red-400 flex items-center gap-1.5 uppercase tracking-wider">
+                      <UserCheck className="w-4 h-4" />
+                      Wing Joining Applications
+                    </h4>
+                    {getPendingCountForWing(activeWing.slug) > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-400 text-red-950 font-bold text-[10px]">
+                        {getPendingCountForWing(activeWing.slug)} Pending
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
+                    {user?.role === 'administrator' ? 'Administrator' : 'Controller'} terminal for {activeWing.name}. Review candidate joining requests and accept applications.
+                  </p>
+
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#14060C] border border-red-100 dark:border-red-950/60 text-center">
+                    <span className="text-[10px] text-neutral-500 uppercase font-semibold block">Pending Requests</span>
+                    <strong className="text-lg font-bold text-[#D40000] dark:text-red-400">
+                      {getPendingCountForWing(activeWing.slug)}
+                    </strong>
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      onClick={() => handleOpenApprovalModal('pending', activeWing.slug)}
+                      className="w-full py-2.5 rounded-xl bg-[#D40000] hover:bg-[#A00000] text-white font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-98"
+                    >
+                      <UserCheck className="w-4 h-4" />
+                      <span>Approve Joining Requests</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (!user || user.role === 'user') ? (
+                <div className="bg-red-50/70 dark:bg-[#1E0911] p-5 rounded-2xl border border-red-200 dark:border-[#451423] space-y-3">
                   <h4 className="font-bold text-sm text-[#D40000] dark:text-red-400 flex items-center gap-1.5 uppercase tracking-wider">
                     <UserCheck className="w-4 h-4" />
-                    Wing Joining Applications
+                    Join {activeWing.name}
                   </h4>
-                  {getPendingCountForWing(activeWing.slug) > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-red-950 font-bold text-[10px]">
-                      {getPendingCountForWing(activeWing.slug)} Pending
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
-                  Administrator terminal for {activeWing.name}. Review candidate joining requests and accept applications.
-                </p>
-
-                <div className="p-3 rounded-xl bg-white dark:bg-[#14060C] border border-red-100 dark:border-red-950/60 text-center">
-                  <span className="text-[10px] text-neutral-500 uppercase font-semibold block">Pending Requests</span>
-                  <strong className="text-lg font-bold text-[#D40000] dark:text-red-400">
-                    {getPendingCountForWing(activeWing.slug)}
-                  </strong>
-                </div>
-
-                <div className="pt-1">
+                  <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
+                    Interested in joining {activeWing.name}? Submit your official membership request through your Student Dashboard.
+                  </p>
                   <button
-                    onClick={() => handleOpenApprovalModal('pending', activeWing.slug)}
+                    onClick={() => setActiveTab(user ? 'dashboard' : 'login')}
                     className="w-full py-2.5 rounded-xl bg-[#D40000] hover:bg-[#A00000] text-white font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-98"
                   >
                     <UserCheck className="w-4 h-4" />
-                    <span>Approve Joining Requests</span>
+                    <span>{user ? 'Apply via Student Dashboard' : 'Sign In to Apply'}</span>
                   </button>
                 </div>
-              </div>
+              ) : null}
 
               {/* Conveners & Leadership Card */}
               <div className="bg-neutral-50 dark:bg-[#181926] p-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 space-y-4">
@@ -656,7 +746,7 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
       {/* =====================================================================
           APPROVE APPLICATION SYSTEM MODAL FOR CLUBS
           ===================================================================== */}
-      {approvalModalOpen && (
+      {approvalModalOpen && canManageActiveClub && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className="bg-white dark:bg-[#151620] border border-neutral-200 dark:border-[#382026] rounded-3xl max-w-3xl w-full overflow-hidden shadow-2xl relative animate-in fade-in zoom-in-95 duration-200 my-8">
             
@@ -740,7 +830,7 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
                     className="px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#12131A] text-neutral-900 dark:text-white"
                   >
                     <option value="all">All Wings in {currentClub.shortCode}</option>
-                    {currentClub.wings.map(w => (
+                    {currentClubWings.map(w => (
                       <option key={w.slug} value={w.slug}>{w.name}</option>
                     ))}
                   </select>
@@ -943,7 +1033,7 @@ export const ClubsPage: React.FC<ClubsPageProps> = ({
                         onChange={(e) => setAdmitWing(e.target.value as ClubSubsector)}
                         className="w-full px-3 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#12131A] text-neutral-900 dark:text-white font-bold"
                       >
-                        {currentClub.wings.map(w => (
+                        {currentClubWings.map(w => (
                           <option key={w.slug} value={w.slug}>{w.name}</option>
                         ))}
                       </select>

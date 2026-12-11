@@ -112,11 +112,23 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
   onPhotoAdded,
   onPhotosAdded
 }) => {
-  const { user } = useAuth();
-  
-  // Navigation: null = 6 Dedicated Albums Directory view, or a specific ClubSubsector album
+  const { user, isAuthenticated } = useAuth();
+  const controllerClub = isAuthenticated && user?.role === 'controller' ? user.clubAffiliation : undefined;
+  const canManageGallery = user?.role === 'administrator' || user?.role === 'controller';
+  const baseAlbums = controllerClub
+    ? ALBUMS_LIST.filter(a => a.clubId === controllerClub)
+    : ALBUMS_LIST;
+  const allowedUploadAlbums = user?.role === 'administrator'
+    ? ALBUMS_LIST
+    : user?.role === 'controller'
+      ? ALBUMS_LIST.filter(a => a.clubId === user.clubAffiliation)
+      : [];
+  const canUploadToAlbum = (clubId: ClubCategory) =>
+    user?.role === 'administrator' || (user?.role === 'controller' && user?.clubAffiliation === clubId);
+
+  // Navigation: null = Dedicated Albums Directory view, or a specific ClubSubsector album
   const [selectedAlbum, setSelectedAlbum] = useState<ClubSubsector | null>(null);
-  const [albumClubFilter, setAlbumClubFilter] = useState<'all' | ClubCategory>('all');
+  const [albumClubFilter, setAlbumClubFilter] = useState<'all' | ClubCategory>(controllerClub || 'all');
   
   // Lightbox
   const [activeItem, setActiveItem] = useState<GalleryItem | null>(null);
@@ -124,7 +136,23 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
 
   // Limitless Upload Modal State
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [targetWing, setTargetWing] = useState<ClubSubsector>('sports');
+  const [targetWing, setTargetWing] = useState<ClubSubsector>(
+    controllerClub === 'computer_club' ? 'programming' : 'sports'
+  );
+
+  React.useEffect(() => {
+    setAlbumClubFilter(controllerClub || 'all');
+    if (controllerClub) {
+      setSelectedAlbum(prev => {
+        if (!prev) return null;
+        const alb = ALBUMS_LIST.find(a => a.slug === prev);
+        return alb && alb.clubId === controllerClub ? prev : null;
+      });
+      setActiveItem(prev => (prev && prev.clubId !== controllerClub ? null : prev));
+      const firstAllowed = ALBUMS_LIST.find(a => a.clubId === controllerClub);
+      if (firstAllowed) setTargetWing(firstAllowed.slug);
+    }
+  }, [controllerClub]);
   const [targetTitle, setTargetTitle] = useState('');
   const [targetEventName, setTargetEventName] = useState('');
   const [targetCaption, setTargetCaption] = useState('');
@@ -159,6 +187,8 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
 
   // Helper: Open upload modal pre-set for a specific album
   const openUploadForAlbum = (albumSlug: ClubSubsector) => {
+    const albumObj = ALBUMS_LIST.find(a => a.slug === albumSlug);
+    if (!albumObj || !canUploadToAlbum(albumObj.clubId)) return;
     setTargetWing(albumSlug);
     setUploadModalOpen(true);
     setUploadSuccessMsg('');
@@ -264,11 +294,14 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
   };
 
   // Get active album details if opened
-  const currentAlbumObj = selectedAlbum ? ALBUMS_LIST.find(a => a.slug === selectedAlbum) : null;
-  const currentAlbumPhotos = selectedAlbum ? gallery.filter(item => item.wingSlug === selectedAlbum) : [];
+  const currentAlbumObj = selectedAlbum ? baseAlbums.find(a => a.slug === selectedAlbum) || null : null;
+  const scopedGallery = controllerClub ? gallery.filter(g => g.clubId === controllerClub) : gallery;
+  const currentAlbumPhotos = selectedAlbum && currentAlbumObj
+    ? scopedGallery.filter(item => item.wingSlug === selectedAlbum)
+    : [];
 
   // Filtered albums for directory view
-  const filteredAlbums = ALBUMS_LIST.filter(a => {
+  const filteredAlbums = baseAlbums.filter(a => {
     if (albumClubFilter === 'all') return true;
     return a.clubId === albumClubFilter;
   });
@@ -290,20 +323,25 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
           </p>
         </div>
 
-        {/* Action Button: Add Photos to Any Album */}
-        <button
-          onClick={() => {
-            if (selectedAlbum) {
-              setTargetWing(selectedAlbum);
-            }
-            setUploadModalOpen(true);
-            setUploadSuccessMsg('');
-          }}
-          className="px-5 py-2.5 rounded-xl bg-[#D40000] hover:bg-red-800 active:scale-95 text-white font-bold text-xs sm:text-sm transition-all self-start md:self-auto cursor-pointer shadow-md flex items-center gap-2"
-        >
-          <FolderPlus className="w-4 h-4" />
-          <span>+ Add Photos to Album</span>
-        </button>
+        {/* Action Button: Add Photos to Authorized Albums */}
+        {canManageGallery && (
+          <button
+            onClick={() => {
+              const selectedObj = selectedAlbum ? ALBUMS_LIST.find(a => a.slug === selectedAlbum) : null;
+              if (selectedObj && canUploadToAlbum(selectedObj.clubId)) {
+                setTargetWing(selectedObj.slug);
+              } else if (allowedUploadAlbums.length > 0) {
+                setTargetWing(allowedUploadAlbums[0].slug);
+              }
+              setUploadModalOpen(true);
+              setUploadSuccessMsg('');
+            }}
+            className="px-5 py-2.5 rounded-xl bg-[#D40000] hover:bg-red-800 active:scale-95 text-white font-bold text-xs sm:text-sm transition-all self-start md:self-auto cursor-pointer shadow-md flex items-center gap-2"
+          >
+            <FolderPlus className="w-4 h-4" />
+            <span>+ Add Photos to Album</span>
+          </button>
+        )}
       </div>
 
       {/* Club Quick Filter in Albums Directory */}
@@ -311,44 +349,54 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-100 dark:border-neutral-800/60 pb-4">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-              Filter by Club:
+              {controllerClub ? 'Assigned Club:' : 'Filter by Club:'}
             </span>
             <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-              <button
-                onClick={() => setAlbumClubFilter('all')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                  albumClubFilter === 'all'
-                    ? 'bg-[#D40000] text-white shadow-xs'
-                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-                }`}
-              >
-                All 6 Albums
-              </button>
-              <button
-                onClick={() => setAlbumClubFilter('computer_club')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                  albumClubFilter === 'computer_club'
-                    ? 'bg-[#D40000] text-white'
-                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-                }`}
-              >
-                Computer Club (CUCC)
-              </button>
-              <button
-                onClick={() => setAlbumClubFilter('events_and_clubs')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                  albumClubFilter === 'events_and_clubs'
-                    ? 'bg-[#D40000] text-white'
-                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-                }`}
-              >
-                Events & Clubs (Campus Life)
-              </button>
+              {controllerClub ? (
+                <span className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#D40000] text-white shadow-xs shrink-0">
+                  {controllerClub === 'computer_club'
+                    ? 'Computer Club (CUCC · 3 Albums)'
+                    : 'Events & Clubs (CUEC · 3 Albums)'}
+                </span>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setAlbumClubFilter('all')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                      albumClubFilter === 'all'
+                        ? 'bg-[#D40000] text-white shadow-xs'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                    }`}
+                  >
+                    All 6 Albums
+                  </button>
+                  <button
+                    onClick={() => setAlbumClubFilter('computer_club')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                      albumClubFilter === 'computer_club'
+                        ? 'bg-[#D40000] text-white'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                    }`}
+                  >
+                    Computer Club (CUCC)
+                  </button>
+                  <button
+                    onClick={() => setAlbumClubFilter('events_and_clubs')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                      albumClubFilter === 'events_and_clubs'
+                        ? 'bg-[#D40000] text-white'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                    }`}
+                  >
+                    Events & Clubs (Campus Life)
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
           <div className="text-xs text-neutral-500 dark:text-neutral-400 font-medium">
-            Showing {filteredAlbums.length} of 6 dedicated albums
+            Showing {filteredAlbums.length} of {baseAlbums.length} dedicated albums
           </div>
         </div>
       )}
@@ -366,7 +414,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
               className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-neutral-600 dark:text-neutral-300 hover:text-[#D40000] dark:hover:text-[#D40000] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>← Back to All 6 Albums</span>
+              <span>← Back to All {baseAlbums.length} Albums</span>
             </button>
 
             <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-neutral-900 via-neutral-900 to-neutral-950 text-white p-6 sm:p-10 border border-neutral-800 shadow-xl">
@@ -395,18 +443,20 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
                   </p>
                 </div>
 
-                <div className="flex flex-col sm:flex-row md:flex-col gap-3 shrink-0">
-                  <button
-                    onClick={() => openUploadForAlbum(currentAlbumObj.slug)}
-                    className="px-5 py-3 rounded-xl bg-[#D40000] hover:bg-red-700 active:scale-95 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer shadow-lg flex items-center justify-center gap-2"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>+ Add Photos to this Album</span>
-                  </button>
-                  <span className="text-[11px] text-neutral-400 text-center">
-                    Unlimited uploads supported
-                  </span>
-                </div>
+                {canUploadToAlbum(currentAlbumObj.clubId) && (
+                  <div className="flex flex-col sm:flex-row md:flex-col gap-3 shrink-0">
+                    <button
+                      onClick={() => openUploadForAlbum(currentAlbumObj.slug)}
+                      className="px-5 py-3 rounded-xl bg-[#D40000] hover:bg-red-700 active:scale-95 text-white font-bold text-xs sm:text-sm transition-all cursor-pointer shadow-lg flex items-center justify-center gap-2"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>+ Add Photos to this Album</span>
+                    </button>
+                    <span className="text-[11px] text-neutral-400 text-center">
+                      Unlimited uploads supported
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -425,13 +475,15 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
                   Be the first to add memories, competition photos, or victory celebrations to this album!
                 </p>
               </div>
-              <button
-                onClick={() => openUploadForAlbum(currentAlbumObj.slug)}
-                className="px-6 py-2.5 rounded-xl bg-[#D40000] hover:bg-red-800 text-white font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-2 shadow-xs"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add First Photo</span>
-              </button>
+              {canUploadToAlbum(currentAlbumObj.clubId) && (
+                <button
+                  onClick={() => openUploadForAlbum(currentAlbumObj.slug)}
+                  className="px-6 py-2.5 rounded-xl bg-[#D40000] hover:bg-red-800 text-white font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-2 shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add First Photo</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
@@ -506,7 +558,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
             {filteredAlbums.map((album) => {
-              const albumPhotos = gallery.filter(item => item.wingSlug === album.slug);
+              const albumPhotos = scopedGallery.filter(item => item.wingSlug === album.slug);
               // Use latest uploaded photo as album cover, or fallback cover
               const coverUrl = albumPhotos.length > 0 ? albumPhotos[0].imageUrl : album.defaultCover;
 
@@ -565,16 +617,20 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
                     </p>
 
                     <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between gap-2">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openUploadForAlbum(album.slug);
-                        }}
-                        className="text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:text-[#D40000] dark:hover:text-[#D40000] transition-colors flex items-center gap-1.5 cursor-pointer py-1"
-                      >
-                        <Plus className="w-3.5 h-3.5 text-[#D40000]" />
-                        <span>+ Add Photos</span>
-                      </button>
+                      {canUploadToAlbum(album.clubId) ? (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openUploadForAlbum(album.slug);
+                          }}
+                          className="text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:text-[#D40000] dark:hover:text-[#D40000] transition-colors flex items-center gap-1.5 cursor-pointer py-1"
+                        >
+                          <Plus className="w-3.5 h-3.5 text-[#D40000]" />
+                          <span>+ Add Photos</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-neutral-500 font-medium">View Album</span>
+                      )}
 
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-[#D40000] group-hover:translate-x-1 transition-transform">
                         <span>Open Album</span>
@@ -639,12 +695,11 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({
                   onChange={(e) => setTargetWing(e.target.value as ClubSubsector)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#11121A] text-neutral-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#D40000]"
                 >
-                  <option value="sports">🏆 Sports & Athletics Album (CPCL, Cricket, Athletics)</option>
-                  <option value="programming">💻 Programming & Hackathons Album (CUCC Coding)</option>
-                  <option value="cyber_security">🛡️ Cyber Security & CTF Album (CUCC CTFs, Drills)</option>
-                  <option value="research">🔬 Research & Colloquium Album (CUCC IEEE, AI Labs)</option>
-                  <option value="cultural">🎭 Cultural & Musical Gala Album (Rhythm of City)</option>
-                  <option value="tour">🏕️ Tour & Picnic Album (Sajek & Picnics)</option>
+                  {allowedUploadAlbums.map((alb) => (
+                    <option key={alb.slug} value={alb.slug}>
+                      {alb.title} ({alb.clubName})
+                    </option>
+                  ))}
                 </select>
               </div>
 

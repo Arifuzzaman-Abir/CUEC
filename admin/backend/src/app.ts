@@ -55,7 +55,7 @@ async function startServer() {
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
   } else {
-    const viteConfigPath = path.resolve(FRONTEND_DIR, 'vite.config.ts');
+    const viteConfigPath = path.resolve(ROOT_DIR, 'vite.config.ts');
     const vite = await createViteServer({
       root: FRONTEND_DIR,
       configFile: fs.existsSync(viteConfigPath) ? viteConfigPath : false,

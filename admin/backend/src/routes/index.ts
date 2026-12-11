@@ -7,6 +7,8 @@ import announcementRoutes from './announcementRoutes.ts';
 import galleryRoutes from './galleryRoutes.ts';
 import applicationRoutes from './applicationRoutes.ts';
 import userRoutes from './userRoutes.ts';
+import memberRoutes from './memberRoutes.ts';
+import memberRequestRoutes from './memberRequestRoutes.ts';
 
 const apiRouter = Router();
 
@@ -18,5 +20,7 @@ apiRouter.use('/announcements', announcementRoutes);
 apiRouter.use('/gallery', galleryRoutes);
 apiRouter.use('/applications', applicationRoutes);
 apiRouter.use('/users', userRoutes);
+apiRouter.use('/members', memberRoutes);
+apiRouter.use('/member-requests', memberRequestRoutes);
 
 export default apiRouter;

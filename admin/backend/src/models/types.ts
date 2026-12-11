@@ -148,6 +148,7 @@ export interface GalleryItem {
 
 export interface ControllerApplication {
   id: string;
+  userId?: string;
   applicantName: string;
   applicantEmail: string;
   studentId: string;
@@ -165,3 +166,19 @@ export interface ControllerApplication {
   reviewedBy?: string;
   adminNotes?: string;
 }
+
+export interface ControllerApplicationRecord {
+  id: string;
+  name: string;
+  email: string;
+  studentId: string;
+  department: string;
+  assignedWing: ClubSubsector;
+  clubAffiliation: ClubCategory;
+  reason?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  appliedAt: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+

@@ -11,6 +11,7 @@ import {
   Info
 } from 'lucide-react';
 import { ClubEvent } from '../../types/index.ts';
+import { useAuth } from '../../context/AuthContext.tsx';
 
 interface EventsPageProps {
   events: ClubEvent[];
@@ -23,23 +24,37 @@ export const EventsPage: React.FC<EventsPageProps> = ({
   selectedEventForModal,
   setSelectedEventForModal
 }) => {
-  const [selectedClub, setSelectedClub] = useState<string>('all');
+  const { user, isAuthenticated } = useAuth();
+  const controllerClub = isAuthenticated && user?.role === 'controller' ? user.clubAffiliation : undefined;
+
+  const [selectedClub, setSelectedClub] = useState<string>(controllerClub || 'all');
   const [selectedWing, setSelectedWing] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Event Details Modal state
   const [activeModalEvent, setActiveModalEvent] = useState<ClubEvent | null>(null);
 
+  useEffect(() => {
+    setSelectedClub(controllerClub || 'all');
+    setSelectedWing('all');
+    setActiveModalEvent(prev =>
+      prev && controllerClub && prev.clubId !== controllerClub ? null : prev
+    );
+  }, [controllerClub]);
+
   // Sync if selectedEventForModal is passed from outside
   useEffect(() => {
     if (selectedEventForModal) {
-      setActiveModalEvent(selectedEventForModal);
+      if (!controllerClub || selectedEventForModal.clubId === controllerClub) {
+        setActiveModalEvent(selectedEventForModal);
+      }
       setSelectedEventForModal(null);
     }
-  }, [selectedEventForModal, setSelectedEventForModal]);
+  }, [selectedEventForModal, setSelectedEventForModal, controllerClub]);
 
   // Filtered Events
   const filteredEvents = events.filter((evt) => {
+    if (controllerClub && evt.clubId !== controllerClub) return false;
     if (selectedClub !== 'all' && evt.clubId !== selectedClub) return false;
     if (selectedWing !== 'all' && evt.wingSlug !== selectedWing) return false;
     if (searchQuery.trim()) {
@@ -91,18 +106,32 @@ export const EventsPage: React.FC<EventsPageProps> = ({
 
           {/* Club Filter */}
           <div>
-            <select
-              value={selectedClub}
-              onChange={(e) => {
-                setSelectedClub(e.target.value);
-                setSelectedWing('all');
-              }}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#11121A] text-neutral-900 dark:text-white"
-            >
-              <option value="all">All Major Clubs</option>
-              <option value="computer_club">1. Computer Club (CUCC)</option>
-              <option value="events_and_clubs">2. Events & Clubs</option>
-            </select>
+            {controllerClub ? (
+              <select
+                value={controllerClub}
+                disabled
+                className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-100 dark:bg-[#1A1B27] text-neutral-800 dark:text-neutral-200 font-semibold cursor-not-allowed"
+              >
+                {controllerClub === 'computer_club' ? (
+                  <option value="computer_club">Computer Club (CUCC)</option>
+                ) : (
+                  <option value="events_and_clubs">Events & Clubs (CUEC)</option>
+                )}
+              </select>
+            ) : (
+              <select
+                value={selectedClub}
+                onChange={(e) => {
+                  setSelectedClub(e.target.value);
+                  setSelectedWing('all');
+                }}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#11121A] text-neutral-900 dark:text-white"
+              >
+                <option value="all">All Major Clubs</option>
+                <option value="computer_club">1. Computer Club (CUCC)</option>
+                <option value="events_and_clubs">2. Events & Clubs</option>
+              </select>
+            )}
           </div>
 
           {/* Wing Subsector Filter */}
@@ -112,13 +141,31 @@ export const EventsPage: React.FC<EventsPageProps> = ({
               onChange={(e) => setSelectedWing(e.target.value)}
               className="w-full px-3 py-2 text-xs rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#11121A] text-neutral-900 dark:text-white font-semibold"
             >
-              <option value="all">All 6 Subsector Wings</option>
-              <option value="programming">Programming Wing (CUCC)</option>
-              <option value="cyber_security">Cyber Security Wing (CUCC)</option>
-              <option value="research">Research Wing (CUCC)</option>
-              <option value="sports">Sports Wing (Events & Clubs)</option>
-              <option value="cultural">Cultural Wing (Events & Clubs)</option>
-              <option value="tour">Tour & Picnic Club (Events & Clubs)</option>
+              {controllerClub === 'computer_club' ? (
+                <>
+                  <option value="all">All 3 CUCC Wings</option>
+                  <option value="programming">Programming Wing (CUCC)</option>
+                  <option value="cyber_security">Cyber Security Wing (CUCC)</option>
+                  <option value="research">Research Wing (CUCC)</option>
+                </>
+              ) : controllerClub === 'events_and_clubs' ? (
+                <>
+                  <option value="all">All 3 CUEC Wings</option>
+                  <option value="sports">Sports Wing (Events & Clubs)</option>
+                  <option value="cultural">Cultural Wing (Events & Clubs)</option>
+                  <option value="tour">Tour & Picnic Club (Events & Clubs)</option>
+                </>
+              ) : (
+                <>
+                  <option value="all">All 6 Subsector Wings</option>
+                  <option value="programming">Programming Wing (CUCC)</option>
+                  <option value="cyber_security">Cyber Security Wing (CUCC)</option>
+                  <option value="research">Research Wing (CUCC)</option>
+                  <option value="sports">Sports Wing (Events & Clubs)</option>
+                  <option value="cultural">Cultural Wing (Events & Clubs)</option>
+                  <option value="tour">Tour & Picnic Club (Events & Clubs)</option>
+                </>
+              )}
             </select>
           </div>
 
@@ -129,7 +176,7 @@ export const EventsPage: React.FC<EventsPageProps> = ({
             </span>
             <button
               onClick={() => {
-                setSelectedClub('all');
+                setSelectedClub(controllerClub || 'all');
                 setSelectedWing('all');
                 setSearchQuery('');
               }}

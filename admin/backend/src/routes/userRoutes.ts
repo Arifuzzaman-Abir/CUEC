@@ -4,7 +4,7 @@ import { requireAdmin } from '../middleware/authMiddleware.ts';
 
 const router = Router();
 
-router.get('/', userController.getUsers);
+router.get('/', requireAdmin, userController.getUsers);
 router.post('/', requireAdmin, userController.createUser);
 router.put('/:id', requireAdmin, userController.updateUser);
 router.delete('/:id', requireAdmin, userController.deleteUser);

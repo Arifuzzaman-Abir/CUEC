@@ -12,8 +12,11 @@ router.delete('/:id', requireControllerOrAdmin, eventController.deleteEvent);
 
 // Registrations & Application actions
 router.post('/:id/register', eventController.register);
-router.post('/:id/approve-application', eventController.approveApplication);
-router.patch('/:id/registrations/:regId/reject', eventController.rejectRegistration);
-router.delete('/:id/registrations/:regId', eventController.deleteRegistration);
+router.post('/:id/approve', requireControllerOrAdmin, eventController.approveApplication);
+router.post('/:id/approve-application', requireControllerOrAdmin, eventController.approveApplication);
+router.post('/:id/registrations/:regId/approve', requireControllerOrAdmin, eventController.approveApplication);
+router.patch('/:id/registrations/:regId/reject', requireControllerOrAdmin, eventController.rejectRegistration);
+router.post('/:id/registrations/:regId/reject', requireControllerOrAdmin, eventController.rejectRegistration);
+router.delete('/:id/registrations/:regId', requireControllerOrAdmin, eventController.deleteRegistration);
 
 export default router;

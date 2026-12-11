@@ -17,14 +17,17 @@
     "allowJs": true,
     "jsx": "react-jsx",
     "paths": {
-      "@/*": ["./frontend/src/*"]
+      "@/*": ["./frontend/src/*"],
+      "@cucc-dashboard": ["../cuccContro/frontend/js/pages/AdminDashboard.jsx"],
+      "@cuec-dashboard": ["../cuecContro/frontend/js/pages/AdminDashboard.jsx"],
+      "@user-dashboard": ["../user/frontend/js/pages/StudentDashboard.jsx"]
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
   "include": [
     "frontend/src",
-    "frontend/vite.config.ts",
+    "vite.config.ts",
     "backend/src",
     "database",
     "tests"

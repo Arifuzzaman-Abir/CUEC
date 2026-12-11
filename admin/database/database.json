@@ -69,6 +69,21 @@
       "assignedWing": "sports",
       "joinedAt": "2023-04-12T16:00:00Z",
       "phone": "+880 1977-223344"
+    },
+    {
+      "id": "usr-student-1",
+      "name": "Md Hridoy Miea",
+      "email": "student@cityuniversity.edu",
+      "role": "user",
+      "studentId": "CU-23-CSE-188",
+      "department": "Computer Science & Engineering",
+      "batch": "58th Batch",
+      "semester": "4th Semester",
+      "clubAffiliation": "computer_club",
+      "assignedWing": "programming",
+      "avatar": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=300&q=80",
+      "joinedAt": "2023-09-01T10:00:00Z",
+      "phone": "+880 1644-123456"
     }
   ],
   "clubs": [
@@ -432,7 +447,7 @@
         {
           "id": "reg-01",
           "userId": "usr-student-1",
-          "userName": "Nafis Fuad",
+          "userName": "Md Hridoy Miea",
           "studentId": "CU-23-CSE-188",
           "email": "student@cityuniversity.edu",
           "department": "CSE",
@@ -955,5 +970,6 @@
       "reviewedBy": "Md Arifuzzaman Abir",
       "adminNotes": "Applicant is in 2nd semester; prerequisite minimum 4th semester and CGPA 3.20 required for executive controller position. Encouraged to join as regular student member first."
     }
-  ]
+  ],
+  "controllerApplications": []
 }

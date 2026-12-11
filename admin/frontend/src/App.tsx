@@ -7,13 +7,18 @@ import { EventTicketModal } from './components/EventTicketModal/index.ts';
 import { SearchModal } from './components/SearchModal/index.ts';
 
 import { HomePage } from './pages/Home/index.ts';
-import { ClubsPage } from './pages/About/index.ts';
+import { ClubsPage, UniversityAboutPage } from './pages/About/index.ts';
 import { EventsPage } from './pages/Events/index.ts';
 import { AnnouncementsPage } from './pages/Announcements/index.ts';
 import { GalleryPage } from './pages/Gallery/index.ts';
 import { AdminDashboard } from './pages/Admin/index.ts';
 import { ContactPage } from './pages/Contact/index.ts';
 import { LoginPage } from './pages/Login/index.ts';
+import { ControllerNoticePanel } from './components/ControllerNoticePanel/ControllerNoticePanel.tsx';
+
+import { AdminDashboard as CuccControllerDashboard } from '@cucc-dashboard';
+import { AdminDashboard as CuecControllerDashboard } from '@cuec-dashboard';
+import { StudentDashboard } from '@user-dashboard';
 
 import { 
   Club, 
@@ -34,8 +39,8 @@ import {
 } from './data/initialData.ts';
 
 const AppContent: React.FC = () => {
-  const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<string>('home');
+  const { user, isAuthenticated } = useAuth();
+  const [activeTab, setActiveTab] = useState<string>(() => (isAuthenticated ? 'dashboard' : 'login'));
 
   // Collections state
   const [clubs, setClubs] = useState<Club[]>(INITIAL_CLUBS);
@@ -64,14 +69,31 @@ const AppContent: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const controllerClub =
+    isAuthenticated && user?.role === 'controller' ? user.clubAffiliation : undefined;
+
+  const visibleClubs = controllerClub
+    ? (clubs.some(c => c.id === controllerClub)
+        ? clubs.filter(c => c.id === controllerClub)
+        : INITIAL_CLUBS.filter(c => c.id === controllerClub))
+    : clubs;
+  const visibleEvents = controllerClub ? events.filter(e => e.clubId === controllerClub) : events;
+  const visibleAnnouncements = controllerClub
+    ? announcements.filter(a => a.clubId === controllerClub)
+    : announcements;
+  const visibleGallery = controllerClub ? gallery.filter(g => g.clubId === controllerClub) : gallery;
+  const visibleApplications = controllerClub
+    ? applications.filter(a => a.targetClub === controllerClub)
+    : applications;
+
   // Fetch initial data from backend API
   const loadData = async () => {
     try {
       const [clubsRes, eventsRes, annRes, galRes, appRes] = await Promise.all([
-        api.getClubs().catch(() => ({ success: false, clubs: INITIAL_CLUBS })),
-        api.getEvents().catch(() => ({ success: false, events: INITIAL_EVENTS })),
-        api.getAnnouncements().catch(() => ({ success: false, announcements: INITIAL_ANNOUNCEMENTS })),
-        api.getGallery().catch(() => ({ success: false, gallery: INITIAL_GALLERY })),
+        api.getClubs(user?.id).catch(() => ({ success: false, clubs: INITIAL_CLUBS })),
+        api.getEvents(undefined, user?.id).catch(() => ({ success: false, events: INITIAL_EVENTS })),
+        api.getAnnouncements(undefined, user?.id).catch(() => ({ success: false, announcements: INITIAL_ANNOUNCEMENTS })),
+        api.getGallery(undefined, user?.id).catch(() => ({ success: false, gallery: INITIAL_GALLERY })),
         api.getApplications(user?.id).catch(() => ({ success: false, applications: INITIAL_APPLICATIONS }))
       ]);
 
@@ -86,13 +108,23 @@ const AppContent: React.FC = () => {
   };
 
   useEffect(() => {
-    loadData();
-  }, [user]);
+    if ((!isAuthenticated || !user) && (activeTab === 'dashboard' || activeTab === 'admin')) {
+      setActiveTab('login');
+    } else if (isAuthenticated && user && user.role !== 'user' && activeTab === 'about') {
+      setActiveTab('dashboard');
+    }
+  }, [isAuthenticated, user, activeTab]);
 
-  // Handlers
-  const handleEventRegistered = (updatedEvent: ClubEvent, registration: EventRegistration) => {
-    setEvents(prev => prev.map(e => e.id === updatedEvent.id ? updatedEvent : e));
-  };
+  useEffect(() => {
+    setSelectedWing(null);
+    setSelectedEventModal(null);
+    setSelectedNoticeModal(null);
+    setActiveTicket(null);
+    if (!controllerClub && clubs.length < INITIAL_CLUBS.length) {
+      setClubs(INITIAL_CLUBS);
+    }
+    loadData();
+  }, [user?.id, user?.role, user?.clubAffiliation]);
 
   const handleOpenTicket = (event: ClubEvent, registration: EventRegistration) => {
     setActiveTicket({ event, registration });
@@ -117,11 +149,17 @@ const AppContent: React.FC = () => {
     }
   };
 
-  const handleApplicationUpdated = (updatedApp: ControllerApplication) => {
+  const handleApplicationUpdated = (updatedApp: ControllerApplication, updatedClub?: Club) => {
     setApplications(prev => prev.map(a => a.id === updatedApp.id ? updatedApp : a));
-    if (updatedApp.status === 'approved') {
+    if (updatedClub) {
+      setClubs(prev => prev.map(c => c.id === updatedClub.id ? updatedClub : c));
+    } else if (updatedApp.status === 'approved') {
       setClubs(prev => prev.map(c => c.id === updatedApp.targetClub ? { ...c, totalMembers: c.totalMembers + 1 } : c));
     }
+  };
+
+  const handleApplicationDeleted = (appId: string) => {
+    setApplications(prev => prev.filter(a => a.id !== appId));
   };
 
   const handleSelectWingFromHome = (wing: ClubWing) => {
@@ -129,81 +167,18 @@ const AppContent: React.FC = () => {
     setActiveTab('clubs');
   };
 
-  return (
-    <MainLayout
-      activeTab={activeTab}
-      setActiveTab={setActiveTab}
-      announcements={announcements}
-      onSelectNotice={(ann) => {
-        setSelectedNoticeModal(ann);
-        setActiveTab('announcements');
-      }}
-      openAuthModal={() => setAuthModalOpen(true)}
-      openSearchModal={() => setSearchModalOpen(true)}
-    >
-      {activeTab === 'home' && (
-        <HomePage
-          clubs={clubs}
-          events={events}
-          setActiveTab={setActiveTab}
-          onSelectEvent={(evt) => {
-            setSelectedEventModal(evt);
-            setActiveTab('events');
-          }}
-          onSelectWing={handleSelectWingFromHome}
-        />
-      )}
+  // Protected route renderer for role-specific dashboards
+  const renderProtectedDashboard = () => {
+    if (!isAuthenticated || !user) {
+      return <LoginPage onSuccess={() => setActiveTab('dashboard')} />;
+    }
 
-      {activeTab === 'clubs' && (
-        <ClubsPage
-          clubs={clubs}
-          applications={applications}
-          onApplicationUpdated={handleApplicationUpdated}
-          onApplicationAdded={handleApplicationSubmitted}
-          onRefreshData={loadData}
-          selectedWing={selectedWing}
-          setSelectedWing={setSelectedWing}
-          setActiveTab={setActiveTab}
-        />
-      )}
+    if (activeTab === 'admin' && user.role !== 'administrator') {
+      return <LoginPage onSuccess={() => setActiveTab('dashboard')} />;
+    }
 
-      {activeTab === 'events' && (
-        <EventsPage
-          events={events}
-          selectedEventForModal={selectedEventModal}
-          setSelectedEventForModal={setSelectedEventModal}
-        />
-      )}
-
-      {activeTab === 'announcements' && (
-        <AnnouncementsPage
-          announcements={announcements}
-          selectedNotice={selectedNoticeModal}
-          setSelectedNotice={setSelectedNoticeModal}
-          setActiveTab={setActiveTab}
-          onRefreshAnnouncements={loadData}
-        />
-      )}
-
-      {activeTab === 'gallery' && (
-        <GalleryPage
-          gallery={gallery}
-          onPhotoLiked={handlePhotoLiked}
-          onPhotoAdded={handlePhotoAdded}
-          onPhotosAdded={handlePhotosAdded}
-          setActiveTab={setActiveTab}
-        />
-      )}
-
-      {activeTab === 'contact' && (
-        <ContactPage />
-      )}
-
-      {activeTab === 'login' && (
-        <LoginPage onSuccess={() => setActiveTab('home')} />
-      )}
-
-      {(activeTab === 'admin' || activeTab === 'dashboard') && (
+    if (user.role === 'administrator') {
+      return (
         <AdminDashboard
           clubs={clubs}
           events={events}
@@ -221,20 +196,174 @@ const AppContent: React.FC = () => {
           onGalleryAdded={(item) => setGallery(prev => [item, ...prev])}
           onGalleryDeleted={(id) => setGallery(prev => prev.filter(g => g.id !== id))}
         />
+      );
+    }
+
+    if (user.role === 'controller' && user.clubAffiliation === 'computer_club') {
+      return (
+        <>
+          <CuccControllerDashboard
+            events={events.filter(e => e.clubId === 'computer_club')}
+            gallery={gallery.filter(g => g.clubId === 'computer_club')}
+            onRefreshData={loadData}
+          />
+          <ControllerNoticePanel
+            clubId="computer_club"
+            announcements={announcements.filter(a => a.clubId === 'computer_club')}
+            onAnnouncementCreated={(ann) => setAnnouncements(prev => [ann, ...prev])}
+            onAnnouncementUpdated={(ann) => setAnnouncements(prev => prev.map(a => a.id === ann.id ? ann : a))}
+            onAnnouncementDeleted={(id) => setAnnouncements(prev => prev.filter(a => a.id !== id))}
+            onRefreshData={loadData}
+          />
+        </>
+      );
+    }
+
+    if (user.role === 'controller' && user.clubAffiliation === 'events_and_clubs') {
+      return (
+        <CuecControllerDashboard
+          events={events.filter(e => e.clubId === 'events_and_clubs')}
+          announcements={announcements.filter(a => a.clubId === 'events_and_clubs')}
+          gallery={gallery.filter(g => g.clubId === 'events_and_clubs')}
+          clubApplications={applications.filter(a => a.targetClub === 'events_and_clubs')}
+          onRefreshData={loadData}
+          onEventCreated={(evt: ClubEvent) => setEvents(prev => [evt, ...prev])}
+          onEventUpdated={(evt: ClubEvent) => setEvents(prev => prev.map(e => e.id === evt.id ? evt : e))}
+          onEventDeleted={(id: string) => setEvents(prev => prev.filter(e => e.id !== id))}
+          onClubApplicationUpdated={handleApplicationUpdated}
+          onClubApplicationDeleted={handleApplicationDeleted}
+          onAnnouncementCreated={(ann: Announcement) => setAnnouncements(prev => [ann, ...prev])}
+          onAnnouncementUpdated={(ann: Announcement) => setAnnouncements(prev => prev.map(a => a.id === ann.id ? ann : a))}
+          onAnnouncementDeleted={(id: string) => setAnnouncements(prev => prev.filter(a => a.id !== id))}
+          onGalleryAdded={(item: GalleryItem) => setGallery(prev => [item, ...prev])}
+          onGalleryDeleted={(id: string) => setGallery(prev => prev.filter(g => g.id !== id))}
+          onOpenTicket={handleOpenTicket}
+          openAuthModal={() => setAuthModalOpen(true)}
+        />
+      );
+    }
+
+    if (user.role === 'user') {
+      return (
+        <StudentDashboard
+          clubs={clubs}
+          clubApplications={applications}
+          events={events}
+          announcements={announcements}
+          onApplicationAdded={handleApplicationSubmitted}
+          onRefreshData={loadData}
+          onSelectWing={(wing: ClubWing) => {
+            setSelectedWing(wing);
+            setActiveTab('clubs');
+          }}
+          onSelectEvent={(evt: ClubEvent) => {
+            setSelectedEventModal(evt);
+            setActiveTab('events');
+          }}
+          onOpenTicket={handleOpenTicket}
+          onGoToClubs={() => setActiveTab('clubs')}
+          onGoToEvents={() => setActiveTab('events')}
+          openAuthModal={() => setAuthModalOpen(true)}
+        />
+      );
+    }
+
+    return <LoginPage onSuccess={() => setActiveTab('dashboard')} />;
+  };
+
+  return (
+    <MainLayout
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+      announcements={visibleAnnouncements}
+      onSelectNotice={(ann) => {
+        setSelectedNoticeModal(ann);
+        setActiveTab('announcements');
+      }}
+      openAuthModal={() => setAuthModalOpen(true)}
+      openSearchModal={() => setSearchModalOpen(true)}
+    >
+      {activeTab === 'home' && (
+        <HomePage
+          clubs={visibleClubs}
+          events={visibleEvents}
+          setActiveTab={setActiveTab}
+          onSelectEvent={(evt) => {
+            setSelectedEventModal(evt);
+            setActiveTab('events');
+          }}
+          onSelectWing={handleSelectWingFromHome}
+        />
       )}
+
+      {activeTab === 'clubs' && (
+        <ClubsPage
+          clubs={visibleClubs}
+          applications={visibleApplications}
+          onApplicationUpdated={handleApplicationUpdated}
+          onApplicationAdded={handleApplicationSubmitted}
+          onRefreshData={loadData}
+          selectedWing={selectedWing}
+          setSelectedWing={setSelectedWing}
+          setActiveTab={setActiveTab}
+        />
+      )}
+
+      {activeTab === 'events' && (
+        <EventsPage
+          events={visibleEvents}
+          selectedEventForModal={selectedEventModal}
+          setSelectedEventForModal={setSelectedEventModal}
+        />
+      )}
+
+      {activeTab === 'announcements' && (
+        <AnnouncementsPage
+          announcements={visibleAnnouncements}
+          selectedNotice={selectedNoticeModal}
+          setSelectedNotice={setSelectedNoticeModal}
+          setActiveTab={setActiveTab}
+          onRefreshAnnouncements={loadData}
+        />
+      )}
+
+      {activeTab === 'about' && (!isAuthenticated || !user || user.role === 'user') && (
+        <UniversityAboutPage setActiveTab={setActiveTab} />
+      )}
+
+      {activeTab === 'gallery' && (
+        <GalleryPage
+          gallery={visibleGallery}
+          onPhotoLiked={handlePhotoLiked}
+          onPhotoAdded={handlePhotoAdded}
+          onPhotosAdded={handlePhotosAdded}
+          setActiveTab={setActiveTab}
+        />
+      )}
+
+      {activeTab === 'contact' && (
+        <ContactPage />
+      )}
+
+      {activeTab === 'login' && (
+        <LoginPage onSuccess={() => setActiveTab('dashboard')} />
+      )}
+
+      {(activeTab === 'admin' || activeTab === 'dashboard') && renderProtectedDashboard()}
 
       {/* Global Modals */}
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
+        onSuccess={() => setActiveTab('dashboard')}
       />
 
       <SearchModal
         isOpen={searchModalOpen}
         onClose={() => setSearchModalOpen(false)}
-        clubs={clubs}
-        events={events}
-        announcements={announcements}
+        clubs={visibleClubs}
+        events={visibleEvents}
+        announcements={visibleAnnouncements}
         setActiveTab={setActiveTab}
         onSelectEvent={(evt) => {
           setSelectedEventModal(evt);

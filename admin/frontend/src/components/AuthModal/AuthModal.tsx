@@ -1,19 +1,28 @@
 import React, { useState } from 'react';
 import { X, Shield, UserCheck, LogIn, AlertCircle, GraduationCap, UserPlus, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { UserRole } from '../../types/index.ts';
+import { ClubCategory, UserRole } from '../../types/index.ts';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSuccess?: () => void;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
+const PRESET_ACCOUNTS = [
+  { name: 'Md Arifuzzaman Abir', email: 'arifuzzamanabir2025@gmail.com' },
+  { name: 'Mir Himel Ahmed', email: 'controller.events@cityuniversity.edu' },
+  { name: 'Hanif Hossain Samir', email: 'controller.tech@cityuniversity.edu' },
+  { name: 'Md Hridoy Miea', email: 'student@cityuniversity.edu' }
+];
+
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess }) => {
   const { loginWithCredentials, registerUser } = useAuth();
   
   const [username, setUsername] = useState('Md Arifuzzaman Abir');
   const [email, setEmail] = useState('arifuzzamanabir2025@gmail.com');
   const [selectedRole, setSelectedRole] = useState<UserRole>('administrator');
+  const [controllerClub, setControllerClub] = useState<ClubCategory>('computer_club');
   
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -22,27 +31,53 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
-  const handleRoleSelect = (role: UserRole) => {
+  const isUsingPresetOrEmpty = () => {
+    const u = username.trim().toLowerCase();
+    const em = email.trim().toLowerCase();
+    if (!u && !em) return true;
+    return PRESET_ACCOUNTS.some(
+      p => p.name.toLowerCase() === u && p.email.toLowerCase() === em
+    );
+  };
+
+  const handleRoleSelect = (role: UserRole, club: ClubCategory = controllerClub) => {
     setSelectedRole(role);
     setError(null);
     setSuccess(null);
-    // Provide smart defaults for fast testing while allowing manual custom input
+    if (!isUsingPresetOrEmpty()) return;
+
     if (role === 'administrator') {
       setUsername('Md Arifuzzaman Abir');
       setEmail('arifuzzamanabir2025@gmail.com');
     } else if (role === 'controller') {
-      setUsername('Hanif Hossain Samir');
-      setEmail('controller.tech@cityuniversity.edu');
+      if (club === 'events_and_clubs') {
+        setUsername('Mir Himel Ahmed');
+        setEmail('controller.events@cityuniversity.edu');
+      } else {
+        setUsername('Hanif Hossain Samir');
+        setEmail('controller.tech@cityuniversity.edu');
+      }
     } else {
-      setUsername('Hridoy Miea');
+      setUsername('Md Hridoy Miea');
       setEmail('student@cityuniversity.edu');
     }
   };
 
+  const handleControllerClubSelect = (club: ClubCategory) => {
+    setControllerClub(club);
+    handleRoleSelect('controller', club);
+  };
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !email.trim()) {
+    const cleanName = username.trim();
+    const cleanEmail = email.trim();
+    if (!cleanName || !cleanEmail) {
       setError('Please provide both username and email address.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
       return;
     }
     setError(null);
@@ -50,7 +85,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setLoading(true);
     setActionType('login');
 
-    const res = await loginWithCredentials(username.trim(), email.trim(), selectedRole);
+    const res = await loginWithCredentials(
+      cleanName,
+      cleanEmail,
+      selectedRole,
+      selectedRole === 'controller' ? controllerClub : undefined
+    );
     setLoading(false);
     setActionType(null);
 
@@ -58,7 +98,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       setSuccess(`Logged in successfully as ${selectedRole.toUpperCase()}!`);
       setTimeout(() => {
         onClose();
-      }, 500);
+        if (onSuccess) onSuccess();
+      }, 450);
     } else {
       setError(res.message || 'Login failed...');
     }
@@ -66,8 +107,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
   const handleCreateAccountSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !email.trim()) {
+    const cleanName = username.trim();
+    const cleanEmail = email.trim();
+    if (!cleanName || !cleanEmail) {
       setError('Please provide both username and email address.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (selectedRole !== 'user') {
+      setError('Only Student accounts can be self-created. Select Student to create an account, or use Login with assigned Admin/Controller credentials.');
       return;
     }
     setError(null);
@@ -76,19 +127,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setActionType('register');
 
     const res = await registerUser({
-      name: username.trim(),
-      username: username.trim(),
-      email: email.trim(),
-      role: selectedRole
+      name: cleanName,
+      username: cleanName,
+      email: cleanEmail,
+      role: 'user'
     });
     setLoading(false);
     setActionType(null);
 
     if (res.success) {
-      setSuccess(`Account created & signed in as ${selectedRole.toUpperCase()}!`);
+      setSuccess('Student account created & signed in!');
       setTimeout(() => {
         onClose();
-      }, 500);
+        if (onSuccess) onSuccess();
+      }, 450);
     } else {
       setError(res.message || 'Account creation failed.');
     }
@@ -137,7 +189,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
           </h3>
         </div>
 
-        {/* Form Body: Username, Email, 3 Role Buttons, and Login / Create Account Buttons */}
+        {/* Form Body */}
         <div className="p-6 space-y-4">
           
           {error && (
@@ -239,9 +291,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 </button>
 
               </div>
+
+              {/* Controller Type Selector (CUCC vs CUEC) */}
+              {selectedRole === 'controller' && (
+                <div className="mt-2.5 grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-neutral-100 dark:bg-[#11121A] border border-neutral-200 dark:border-neutral-800">
+                  <button
+                    type="button"
+                    onClick={() => handleControllerClubSelect('computer_club')}
+                    className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      controllerClub === 'computer_club'
+                        ? 'bg-[#D40000] text-white shadow-xs'
+                        : 'text-neutral-600 dark:text-neutral-300 hover:bg-white dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    CUCC Controller
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleControllerClubSelect('events_and_clubs')}
+                    className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      controllerClub === 'events_and_clubs'
+                        ? 'bg-[#D40000] text-white shadow-xs'
+                        : 'text-neutral-600 dark:text-neutral-300 hover:bg-white dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    CUEC Controller
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* 4. Below: Two Buttons (Login and Create Account) */}
+            {/* 4. Login and Create Account Buttons */}
             <div className="pt-2 flex items-center gap-2.5">
               
               {/* Button 1: Login */}

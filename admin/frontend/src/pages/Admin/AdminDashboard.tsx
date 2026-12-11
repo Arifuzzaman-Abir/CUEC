@@ -94,7 +94,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onGalleryAdded,
   onGalleryDeleted
 }) => {
-  const { user, role, loginAsDemo } = useAuth();
+  const { user, role } = useAuth();
   
   // Active sub-tab inside Dashboard
   const [currentTab, setCurrentTab] = useState<
@@ -867,13 +867,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             <div className="pt-2 border-t border-neutral-200 dark:border-neutral-800 space-y-2">
-              <button
-                onClick={() => loginAsDemo('administrator')}
-                className="w-full px-4 py-3 rounded-xl bg-[#D40000] hover:bg-[#A00000] active:scale-98 text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
-              >
-                <Shield className="w-4 h-4 text-white" />
-                <span>Authenticate as Administrator</span>
-              </button>
+              <div className="w-full px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-[#D40000] dark:text-red-300 font-semibold text-xs flex items-center justify-center gap-2 text-center">
+                <Shield className="w-4 h-4 shrink-0" />
+                <span>Sign out and log in with an authorized Administrator account to access this console.</span>
+              </div>
             </div>
           </div>
 

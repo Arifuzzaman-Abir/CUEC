@@ -9,7 +9,7 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   loginAsDemo: (targetRole: UserRole, wing?: string) => Promise<void>;
   loginWithEmail: (email: string) => Promise<{ success: boolean; message?: string }>;
-  loginWithCredentials: (username: string, email: string, role: UserRole) => Promise<{ success: boolean; message?: string }>;
+  loginWithCredentials: (username: string, email: string, role: UserRole, clubAffiliation?: 'computer_club' | 'events_and_clubs') => Promise<{ success: boolean; message?: string }>;
   registerUser: (data: {
     name?: string;
     username?: string;
@@ -18,6 +18,7 @@ export interface AuthContextType {
     studentId?: string;
     department?: string;
     semester?: string;
+    clubAffiliation?: 'computer_club' | 'events_and_clubs';
   }) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   refreshUser: () => Promise<void>;
@@ -25,8 +26,15 @@ export interface AuthContextType {
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const SESSION_AUTH_KEY = 'cuec_session_active';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
+    const isSessionActive = sessionStorage.getItem(SESSION_AUTH_KEY) === '1';
+    if (!isSessionActive) {
+      localStorage.removeItem('cuec_current_user');
+      return null;
+    }
     const saved = localStorage.getItem('cuec_current_user');
     if (saved) {
       try {
@@ -35,17 +43,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return INITIAL_USERS[0];
         }
         return parsed;
-      } catch (e) {
+      } catch {
         // fallback
       }
     }
-    return INITIAL_USERS[0];
+    return null;
   });
+
+  const applyUserSession = (nextUser: User | null) => {
+    if (nextUser) {
+      sessionStorage.setItem(SESSION_AUTH_KEY, '1');
+      localStorage.setItem('cuec_current_user', JSON.stringify(nextUser));
+    } else {
+      sessionStorage.removeItem(SESSION_AUTH_KEY);
+      localStorage.removeItem('cuec_current_user');
+    }
+    setUser(nextUser);
+  };
 
   useEffect(() => {
     if (user) {
+      sessionStorage.setItem(SESSION_AUTH_KEY, '1');
       localStorage.setItem('cuec_current_user', JSON.stringify(user));
     } else {
+      sessionStorage.removeItem(SESSION_AUTH_KEY);
       localStorage.removeItem('cuec_current_user');
     }
   }, [user]);
@@ -65,7 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (selected) {
-      setUser(selected);
+      applyUserSession(selected);
     }
   };
 
@@ -73,7 +94,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await api.login(email);
       if (res.success && res.user) {
-        setUser(res.user);
+        applyUserSession(res.user);
         return { success: true };
       }
       return { success: false, message: res.message || 'Login failed.' };
@@ -82,11 +103,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const loginWithCredentials = async (username: string, email: string, role: UserRole) => {
+  const loginWithCredentials = async (username: string, email: string, role: UserRole, clubAffiliation?: 'computer_club' | 'events_and_clubs') => {
     try {
-      const res = await api.login({ username, email, role });
+      const res = await api.login({ username, email, role, clubAffiliation });
       if (res.success && res.user) {
-        setUser(res.user);
+        applyUserSession(res.user);
         return { success: true };
       }
       return { success: false, message: res.message || 'Login failed.' };
@@ -103,11 +124,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     studentId?: string;
     department?: string;
     semester?: string;
+    clubAffiliation?: 'computer_club' | 'events_and_clubs';
   }) => {
     try {
       const res = await api.register(data);
       if (res.success && res.user) {
-        setUser(res.user);
+        applyUserSession(res.user);
         return { success: true };
       }
       return { success: false, message: res.message || 'Registration failed.' };
@@ -117,18 +139,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    setUser(null);
+    applyUserSession(null);
   };
 
   const refreshUser = async () => {
     if (!user) return;
     try {
-      const res = await api.getUsers(user.id);
-      if (res.success) {
-        const found = res.users.find(u => u.id === user.id || u.studentId === user.studentId);
-        if (found) setUser(found);
+      const res = await api.getMe(user.id);
+      if (res.success && res.user) {
+        setUser(res.user);
       }
-    } catch (e) {
+    } catch {
       // ignore
     }
   };

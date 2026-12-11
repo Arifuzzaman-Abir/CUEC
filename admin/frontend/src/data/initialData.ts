@@ -82,7 +82,7 @@ export const INITIAL_USERS: User[] = [
   },
   {
     id: 'usr-student-1',
-    name: 'Nafis Fuad',
+    name: 'Md Hridoy Miea',
     email: 'student@cityuniversity.edu',
     role: 'user',
     studentId: 'CU-23-CSE-188',
@@ -456,7 +456,7 @@ export const INITIAL_EVENTS: ClubEvent[] = [
       {
         id: 'reg-01',
         userId: 'usr-student-1',
-        userName: 'Nafis Fuad',
+        userName: 'Md Hridoy Miea',
         studentId: 'CU-23-CSE-188',
         email: 'student@cityuniversity.edu',
         department: 'CSE',

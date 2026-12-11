@@ -1,14 +1,27 @@
 import type { Request, Response } from 'express';
 import { db } from '../models/db.ts';
 import { clubService } from '../services/clubService.ts';
+import { extractAuthUser } from '../middleware/authMiddleware.ts';
 import type { ClubSubsector, ClubWing } from '../models/types.ts';
 
 export const clubController = {
-  getAllClubs: (_req: Request, res: Response) => {
-    res.json({ success: true, clubs: clubService.getAllClubs() });
+  getAllClubs: (req: Request, res: Response) => {
+    const authUser = extractAuthUser(req);
+    let clubs = clubService.getAllClubs();
+    if (authUser?.role === 'controller' && authUser.clubAffiliation) {
+      clubs = clubs.filter(c => c.id === authUser.clubAffiliation);
+    }
+    res.json({ success: true, clubs });
   },
 
   getClubById: (req: Request, res: Response) => {
+    const authUser = extractAuthUser(req);
+    if (authUser?.role === 'controller' && authUser.clubAffiliation && req.params.id !== authUser.clubAffiliation) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Controllers can only access their assigned club.'
+      });
+    }
     const club = clubService.getClubById(req.params.id);
     if (!club) {
       return res.status(404).json({ success: false, message: 'Club not found' });

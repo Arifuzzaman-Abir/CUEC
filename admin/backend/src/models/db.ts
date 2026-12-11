@@ -15,7 +15,8 @@ import type {
   ClubEvent,
   Announcement,
   GalleryItem,
-  ControllerApplication
+  ControllerApplication,
+  ControllerApplicationRecord
 } from './types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -30,6 +31,7 @@ class DatabaseStore {
   public announcements: Announcement[] = JSON.parse(JSON.stringify(INITIAL_ANNOUNCEMENTS));
   public gallery: GalleryItem[] = JSON.parse(JSON.stringify(INITIAL_GALLERY));
   public applications: ControllerApplication[] = JSON.parse(JSON.stringify(INITIAL_APPLICATIONS));
+  public controllerApplications: ControllerApplicationRecord[] = [];
 
   constructor() {
     this.load();
@@ -102,7 +104,8 @@ class DatabaseStore {
         events: this.events,
         announcements: this.announcements,
         gallery: this.gallery,
-        applications: this.applications
+        applications: this.applications,
+        controllerApplications: this.controllerApplications
       };
       fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
     } catch (err) {
@@ -122,6 +125,7 @@ class DatabaseStore {
         if (Array.isArray(data.announcements) && data.announcements.length > 0) this.announcements = data.announcements;
         if (Array.isArray(data.gallery) && data.gallery.length > 0) this.gallery = data.gallery;
         if (Array.isArray(data.applications)) this.applications = data.applications;
+        if (Array.isArray(data.controllerApplications)) this.controllerApplications = data.controllerApplications;
       }
       this.syncLeadershipAndMembership();
       this.save();
